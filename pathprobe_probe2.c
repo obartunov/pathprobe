@@ -7,7 +7,7 @@
 /*
  * pathprobe_probe2.c - join-level hook adapter (package v1.2)
  *
- * Three hooks implemented here:
+ * Two hooks implemented here:
  *
  * probe2_join_setup_hook  (join_path_setup_hook)
  *   Fires at start of add_paths_to_joinrel() for each (outer, inner) pair.
@@ -26,13 +26,7 @@
  *   kind=PEK_SURVIVED, source=PATH_SOURCE_JOIN_HOOK.
  *   This is the join-level analogue of probe0 for base rels.
  *
- * probe2_join_search_hook  (join_search_hook, secondary source j2)
- *   Wraps standard_join_search().  Records a summary event per join level
- *   after all pairs at that level are processed.
- *   kind=PEK_SURVIVED, source=PATH_SOURCE_JOIN_HOOK.
- *   (v0.4: lightweight, one event per nrels level)
- *
- * All three write to pathprobe_active_log with the same seq counter.
+ * Both write to pathprobe_active_log with the same seq counter.
  */
 
 #include "postgres.h"
@@ -49,7 +43,6 @@
 /* saved previous hooks */
 static join_path_setup_hook_type prev_join_path_setup_hook = NULL;
 static set_join_pathlist_hook_type prev_set_join_pathlist_hook = NULL;
-static join_search_hook_type prev_join_search_hook = NULL;
 
 /* forward declarations */
 void		probe2_join_setup_hook(PlannerInfo *root, RelOptInfo *joinrel,
@@ -58,8 +51,7 @@ void		probe2_join_setup_hook(PlannerInfo *root, RelOptInfo *joinrel,
 void		probe2_join_pathlist_hook(PlannerInfo *root, RelOptInfo *joinrel,
 									  RelOptInfo *outerrel, RelOptInfo *innerrel,
 									  JoinType jointype, JoinPathExtraData *extra);
-RelOptInfo *probe2_join_search_hook(PlannerInfo *root, int levels_needed,
-									List *initial_rels);
+
 
 /* -------------------------------------------------------------------------
  * probe2_join_setup_hook
@@ -202,29 +194,6 @@ probe2_join_pathlist_hook(PlannerInfo *root, RelOptInfo *joinrel,
 }
 
 /* -------------------------------------------------------------------------
- * probe2_join_search_hook
- *
- * join_search_hook: wraps standard_join_search.
- * After each join level completes, records a summary event.
- * In v0.4 we hook at the top level only (not per-level).
- * -------------------------------------------------------------------------
- */
-RelOptInfo *
-probe2_join_search_hook(PlannerInfo *root, int levels_needed,
-						List *initial_rels)
-{
-	RelOptInfo *result;
-
-	/* call standard or previous hook */
-	if (prev_join_search_hook)
-		result = prev_join_search_hook(root, levels_needed, initial_rels);
-	else
-		result = standard_join_search(root, levels_needed, initial_rels);
-
-	return result;
-}
-
-/* -------------------------------------------------------------------------
  * probe2_init / probe2_fini - called from pathprobe _PG_init/_PG_fini
  * -------------------------------------------------------------------------
  */
@@ -233,11 +202,10 @@ probe2_init(void)
 {
 	prev_join_path_setup_hook = join_path_setup_hook;
 	prev_set_join_pathlist_hook = set_join_pathlist_hook;
-	prev_join_search_hook = join_search_hook;
 
 	join_path_setup_hook = probe2_join_setup_hook;
 	set_join_pathlist_hook = probe2_join_pathlist_hook;
-	join_search_hook = probe2_join_search_hook;
+	/* Leave join_search_hook untouched: core selects GEQO or standard search. */
 }
 
 void
@@ -245,5 +213,4 @@ probe2_fini(void)
 {
 	join_path_setup_hook = prev_join_path_setup_hook;
 	set_join_pathlist_hook = prev_set_join_pathlist_hook;
-	join_search_hook = prev_join_search_hook;
 }
