@@ -1,0 +1,54 @@
+--- a/src/backend/optimizer/util/pathnode.c
++++ b/src/backend/optimizer/util/pathnode.c
+@@ -660,7 +660,8 @@
+ 			 */
+ 			if (pathprobe_path_accepted_hook || pathprobe_path_removed_hook)
+ 				dominated_paths = lappend(dominated_paths, old_path);
+-			else if (!IsA(old_path, IndexPath))
++			else if (!IsA(old_path, IndexPath) &&
++					 old_path->parent == parent_rel)
+ 				pfree(old_path);
+ 		}
+ 		else
+@@ -712,7 +713,8 @@
+ 		if (pathprobe_path_removed_hook && dominated_paths != NIL)
+ 			pathprobe_path_removed_hook(parent_rel, new_path, dominated_paths);
+ 		/* Reject and recycle the new path */
+-		if (!IsA(new_path, IndexPath))
++		if (!IsA(new_path, IndexPath) &&
++			new_path->parent == parent_rel)
+ 			pfree(new_path);
+ 	}
+ 
+@@ -723,7 +725,8 @@
+ 	 */
+ 	foreach_ptr(Path, dpath, dominated_paths)
+ 	{
+-		if (!IsA(dpath, IndexPath))
++		if (!IsA(dpath, IndexPath) &&
++			dpath->parent == parent_rel)
+ 			pfree(dpath);
+ 	}
+ 	list_free(dominated_paths);
+@@ -927,7 +930,8 @@
+ 		{
+ 			parent_rel->partial_pathlist =
+ 				foreach_delete_current(parent_rel->partial_pathlist, p1);
+-			pfree(old_path);
++			if (old_path->parent == parent_rel)
++				pfree(old_path);
+ 		}
+ 		else
+ 		{
+@@ -958,8 +962,9 @@
+ 	}
+ 	else
+ 	{
+-		/* Reject and recycle the new path */
+-		pfree(new_path);
++		/* Reject and recycle the new path, if safe */
++		if (new_path->parent == parent_rel)
++			pfree(new_path);
+ 	}
+ }
+ 

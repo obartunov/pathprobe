@@ -1,3 +1,9 @@
+# V2 branch note
+
+For the V2 prototype on `f03a0f8`, use the three-patch sequence in
+[boundary observer](../docs/technical/boundary-v2.md). The V1 instructions
+below describe the historical V1 baseline and are not sufficient for V2.
+
 # Applying the pathprobe core hooks patch
 
 ```text

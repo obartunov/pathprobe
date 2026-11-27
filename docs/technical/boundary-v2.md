@@ -1,0 +1,135 @@
+# Boundary observer (PathProbe V2, experimental)
+
+## Architecture
+
+A planner operation is a black box. Capture the ordered arrays of projected
+Path values at its entry and exit: `pathlist` (`regular`) and
+`partial_pathlist` (`partial`). Include relation context and, for
+`add_path` / `add_partial_path`, the proposed candidate as a separate input.
+The candidate must be recorded even when the collection does not change.
+
+```text
+input state + candidate (if any)   planner operation   output state
+             \                                         /
+                       checked ordered value diff
+```
+
+Compare values without copying planner decision algorithms. Snapshots own
+their serialized values. Equality is equality in the observed projection;
+it is not physical Path identity. A replace span is an edit to the array,
+not proof of an in-place mutation. Relation kind and relids describe the
+context, not a unique relation identity. V1 decision events are a separate
+layer; never infer causes, acceptance, object lifetime or unobserved
+intermediate history from a boundary diff. No global PathID or membership
+registry is needed by V2. Add instrumentation only after a concrete question
+cannot be answered at existing boundaries.
+
+## Tested baseline and build
+
+The V2 branch requires PostgreSQL 20devel snapshot `f03a0f8` (the original
+lab snapshot, not today's master). Start with unmodified sources and apply
+these patches in this order; do not reapply them on an already patched tree:
+
+```sh
+cd /path/to/postgresql
+for p in pathprobe-core-hooks.patch pathprobe-ownership-f03a0f8.patch pathprobe-boundary-f03a0f8.patch; do
+  git apply --check /path/to/pathprobe/patches/$p || exit 1
+  git apply /path/to/pathprobe/patches/$p || exit 1
+done
+./configure --prefix=/path/to/install
+make -j4 world-bin
+make install-world-bin
+cd /path/to/pathprobe
+make PG_CONFIG=/path/to/install/bin/pg_config
+make PG_CONFIG=/path/to/install/bin/pg_config install
+```
+
+The ownership port preserves the upstream `9b5d4e3331753b3399e84965093109cac8f364bf`
+checks, including V1 deferred free. The boundary patch wraps six observation
+points, without replacing the planner's competition or join-search logic.
+The independent V1 GEQO fix is a parent commit of this branch. Porting the
+patch sequence to newer revisions is a separate task; it is not claimed here.
+Use the tested build dependencies and configuration from the laboratory kit.
+
+On a **dedicated test server**, start PostgreSQL using that installation,
+with `pathprobe` not in preload libraries for the GEQO regression. Run as a
+superuser of the disposable test server:
+
+```sh
+make PG_CONFIG=/path/to/install/bin/pg_config installcheck
+python3 tools/boundary/test_render.py -v
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f tools/boundary/install.sql
+```
+
+The latter explicitly registers the experimental function in the current
+schema. No extension version bump or upgrade of the released 1.1 SQL script
+is implied; the V1 functions remain available through `CREATE EXTENSION
+pathprobe`. Do not grant access to untrusted users. The function checks
+superuser at runtime, accepts a single rewritten SELECT without a modifying
+CTE, and is plan-only (not a sandbox: planning may invoke functions or
+extension callbacks). Remove the experimental function with
+`DROP FUNCTION pathprobe_boundary_json(text, boolean)` when done.
+
+## Collect and view a new query
+
+Keep the query text and raw observation from the same workload and settings.
+For example, save the SELECT text in `query.sql` and run:
+
+```sh
+psql -X -qAt -v ON_ERROR_STOP=1 -v query="$(cat query.sql)" <<'SQL' > raw.json
+SELECT pathprobe_boundary_json(:'query', true);
+SQL
+python3 tools/boundary/render.py raw.json --sql-file query.sql \
+  --revision f03a0f8 --output viewer.html --json-output boundary.json
+```
+
+Open the HTML locally. It contains the captured observations and checked
+ordered diffs, with no database or network connection. For a controlled
+comparison, collect a second raw JSON with `capture=false`, under the same
+settings and query, and pass `--control control.json`; the renderer checks
+exact equality of serialized planned statements. That does not prove
+semantic equivalence under all conditions. Without `--revision f03a0f8`,
+node/relation tags display numerically, rather than guessing a mapping.
+The SQL and revision are supplied by the caller; the raw capture does not
+authenticate them. The viewer does not fabricate settings or control results.
+Trace files may contain sensitive schema, expressions, plans or other SQL
+metadata: review before sharing.
+
+## Wire contract
+
+Raw API (`pathprobe.boundary.raw/0.1`): `projection` (currently Boundary-001),
+`plan` (full nodeToString planned statement list), and `events` in completion
+order. Each event has entry `id`, operation, independent `before` and `after`
+snapshots (`context`, `regular`, `partial`), and a candidate only at the two
+candidate-add boundaries. IDs reset per capture. Nested calls may complete
+out of entry order; neither order is a full mutation timeline.
+
+Projected fields include NodeTag, plan node type, parent context, rows,
+startup/total cost, disabled_nodes, parallel fields, required_outer and
+parameter rows, ordered pathkeys and projected equivalence-class members,
+projected target, index OID/direction and CustomName/flags where applicable.
+Non-Var expressions are tag-only; full index clauses, child paths and many
+subtype fields are not captured. Do not infer equivalence of semantic paths
+from equal projected values.
+
+Export (`pathprobe.boundary/0.1`): original events plus completion index,
+ordered diff for both arrays, input hash and explicit caller metadata. Edit
+scripts contain equal/delete/insert/replace spans with half-open, zero-based
+input/output ranges; insert/replace carry output values. Multiset equality,
+addition and removal counts include duplicates and do not imply identity.
+Independent replay checks every span against the output and checks counts
+separately. Costs are planner units, not latency. A valid empty diff can
+coexist with an observed candidate and with unknown intermediate history.
+
+## Research limits
+
+Boundary-003 compared the recorded projection with independent Frida reads
+on six boundaries (194/194 transitions); Boundary-004 measured the same
+collector in an optimized build. Large cases are expensive: repeated full
+snapshots and offline diffs can dominate planning time. The 10,000-event and
+64-MiB byte caps are diagnostic caps, **not** a strict backend memory budget;
+temporary buffers and final plan serialization can exceed the byte cap.
+Cancellation/recovery was tested with a diagnostic callback, not a guarantee
+of prompt interrupts inside every serializer. No production release, current
+master/stable build, exhaustive coverage, arbitrary extension safety, or
+independent human review is claimed. Use V2 on targeted queries in the lab.

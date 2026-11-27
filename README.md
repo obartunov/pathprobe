@@ -95,6 +95,14 @@ only from observed events, explicit coverage, DISPLACED events from
 `build_index_paths()` hook.  Extension SQL level 1.1, JSON format version
 1.1.  Development targets PostgreSQL 20devel (master).
 
+## Experimental V2: boundary observation
+
+This development branch adds ordered input/output snapshots and a verified
+value diff, alongside the V1 event diagnostics. See
+[boundary observer](docs/technical/boundary-v2.md) for the exact patch order,
+SQL API, offline viewer and tested scope. This branch requires the additional
+V2 core patch; it is not a production release.
+
 ## Install
 
 ```sh
