@@ -116,7 +116,9 @@ for every production query; see [overhead](docs/technical/overhead.md).
 Full coverage needs a server built with
 [patches/pathprobe-core-hooks.patch](patches/pathprobe-core-hooks.patch)
 (hook pointers in `add_path()`, the join precheck and `build_index_paths()`;
-no injection points).  See [patches/APPLYING.md](patches/APPLYING.md).
+no injection points), followed by
+[patches/pathprobe-post-pathlist-hooks.patch](patches/pathprobe-post-pathlist-hooks.patch)
+(observation after base/join pathlist-hook dispatch).  See [patches/APPLYING.md](patches/APPLYING.md).
 Built without the patch (and without `-DHAVE_PATHPROBE_HOOKS`), the extension
 still works with reduced coverage.
 
@@ -133,7 +135,23 @@ add_path_precheck                      core patch
 index_build                            core patch with the index path hook;
                                        propose functions, hypothetical indexes
 survived_snapshot, join_excluded       also without the patch
+post_pathlist_dispatch                 new post-dispatch core patch
 ```
+
+`post_pathlist_dispatch` distinguishes snapshots taken after the entire ordinary
+extension hook chain from snapshots taken within it. In observation mode the
+base snapshot precedes gather generation and `set_cheapest()`; join snapshots
+are pair-local, not final join search results. The old/stock hook tier has
+`post_pathlist_dispatch=false`: its snapshots can depend on extension load order.
+Propose keeps its explicit pre-injection and per-candidate snapshots to preserve
+its lifecycle accounting. Direct pathlist edits and partial paths are not covered
+by the `add_path()` event stream. `survived` is evidence at a point, not proof
+that a path won the final plan.
+
+CustomPath nodes and events with a registered `path_id` carry `custom_name`
+(the provider's `CustomPathMethods.CustomName`, copied into the log).
+`child_path_ids` on CustomPath nodes preserves `custom_paths` order. Only paths
+identified by PathProbe's own proposal label provider are retagged as proposed.
 
 ## Basic usage
 

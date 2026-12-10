@@ -455,3 +455,23 @@ replacement for labeled candidate events.  There is no displaced column; count
 `hypothetical_index`) were adapted from dashboard feedback and patches by
 Dmitry Bulashev:
 https://github.com/dbulashev/postgres/tree/pathprobe-image/.github/pathprobe/pathprobe-patches
+
+### Custom providers and snapshot phases (additive VEX-002 fields)
+
+- `paths[].custom_name` and `events[].custom_name` (when the event has a
+  registered path id): `CustomPathMethods.CustomName`, not a replacement for
+  `pathtype`. A CustomPath's `child_path_ids` follows `custom_paths`, including
+  an empty array for a leaf. Unknown callback-private dependencies are not
+  inferred.
+- `coverage.post_pathlist_dispatch`: the second core patch is present. In
+  ordinary observation mode, base and pair-local join snapshots are taken after
+  the respective ordinary pathlist hook chain has returned. This is **not**
+  coverage of direct pathlist mutation, partial paths, all upper-rel frontiers,
+  or final Path-to-Plan identity.
+- `events[].snapshot_phase`: `post_dispatch` for those snapshots, `local_hook`
+  for the old/stock tier, or `pre_injection` for a proposal's baseline frontier
+  captured after chaining ordinary extension hooks and before injection.
+  Proposal per-candidate survival events retain their existing accounting.
+  No snapshot implies ultimate plan selection.
+- `origin`/`src=wp` must not classify third-party CustomPaths as injected
+  candidates. The proposal's own methods and label identify its paths.

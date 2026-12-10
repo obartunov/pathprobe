@@ -43,6 +43,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 
 #include "pathprobe.h"
 
@@ -197,6 +198,12 @@ probe2_join_pathlist_hook(PlannerInfo *root, RelOptInfo *joinrel,
 			ev.kept_reason = "order?";
 
 		ev.path_id = pelog_path_id(pathprobe_active_log, path);
+		{
+			const char *label = pathprobe_path_label(path);
+
+			if (label)
+				ev.label = MemoryContextStrdup(pathprobe_active_log->mcxt, label);
+		}
 		pelog_append(pathprobe_active_log, &ev);
 	}
 }
@@ -232,11 +239,19 @@ void
 probe2_init(void)
 {
 	prev_join_path_setup_hook = join_path_setup_hook;
+	#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	prev_set_join_pathlist_hook = pathprobe_post_join_pathlist_hook;
+#else
 	prev_set_join_pathlist_hook = set_join_pathlist_hook;
+#endif
 	prev_join_search_hook = join_search_hook;
 
 	join_path_setup_hook = probe2_join_setup_hook;
+	#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	pathprobe_post_join_pathlist_hook = probe2_join_pathlist_hook;
+#else
 	set_join_pathlist_hook = probe2_join_pathlist_hook;
+#endif
 	join_search_hook = probe2_join_search_hook;
 }
 
@@ -244,6 +259,10 @@ void
 probe2_fini(void)
 {
 	join_path_setup_hook = prev_join_path_setup_hook;
+	#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	pathprobe_post_join_pathlist_hook = prev_set_join_pathlist_hook;
+#else
 	set_join_pathlist_hook = prev_set_join_pathlist_hook;
+#endif
 	join_search_hook = prev_join_search_hook;
 }
