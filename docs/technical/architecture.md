@@ -3,7 +3,12 @@
 For how the current code implements this model, see
 [implementation.md](implementation.md).
 
-`pathprobe` observes PostgreSQL planner decisions through a small event pipeline.
+The [PathProbe skill](../user/pathprobe-skill.md) works outside the server.
+It can replay saved V1 events and [V2 boundary snapshots](boundary-v2.md)
+independently. Its optional lab collector requests separate planning calls
+under the same database snapshot. Each call has its own identifiers.
+
+The V1 pipeline records PostgreSQL planner decisions.
 
 ```text
 source adapters / hooks
@@ -37,7 +42,7 @@ produce the same evidence.
 
 ## Canonical internal model
 
-The append-only `PathEventLog` is the canonical data structure.
+The append-only `PathEventLog` is the canonical V1 data structure.
 
 Renderers must not invent independent semantics.  They may present a subset or a
 derived summary, but the meaning must come from the event stream.

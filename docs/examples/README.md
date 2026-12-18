@@ -22,6 +22,14 @@ pathprobe  what the planner considered on the way: excluded, skipped,
 All nine scripts are runnable.  The part of story 3 about builds without the
 core hooks patch is description only.
 
+## Replay without a database
+
+The [PathProbe skill](../user/pathprobe-skill.md) includes recorded runs
+based on examples 1 and 5. Follow the join that used the orders index,
+compare two identical plan trees with different search histories, or
+check whether each hypothetical index generated a path. The Python
+readers also include examples of truncated and partially observed runs.
+
 ## Running
 
 The scripts need a superuser (`LOAD`, `pathprobe.log_accepted`,

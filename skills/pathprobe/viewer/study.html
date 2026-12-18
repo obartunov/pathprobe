@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>PathProbe · Как PostgreSQL выбирал план</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#142e37;font:16px/1.49 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+main,header>div{max-width:1120px;padding:0 28px;margin:auto}header{background:#102e3b;color:white;padding:28px 0 34px;border-top:5px solid #68d2bb}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);line-height:1.16;letter-spacing:-.03em;margin:19px 0 9px;font-weight:650}h2{font-size:20px;letter-spacing:-.02em}h3{font-size:16px}
+.brand{font-weight:730;font-size:19px;display:flex;align-items:center;gap:12px}.brand span{font-size:13px;font-weight:470;color:#bbd6dd;margin-left:auto}
+.logo{display:flex;align-items:flex-end;height:20px;margin-right:8px}.logo i{width:5px;margin-right:3px;background:#66d7bf;border-radius:4px;height:60%}.logo i:nth-child(2){height:100%}.logo i:nth-child(3){height:35%}
+code,pre,.mono{font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+header code{color:#8ce4d0;font-size:15px}main{padding-top:22px;padding-bottom:50px}
+main>*+*{margin-top:16px}
+.switch{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(252px,100%),1fr));gap:12px}
+button,select{font:inherit;cursor:pointer;background:white;border:1px solid #cfdcd9;color:inherit;border-radius:9px;padding:8px 12px;max-width:100%}
+button{text-align:left}button:hover,select:hover{border-color:#168472}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #c07c0d;outline-offset:3px}
+.switch button{display:grid;gap:4px;padding:15px 17px;border-radius:12px;overflow-wrap:anywhere}
+.switch button[aria-pressed=true]{border-color:#0c7569;box-shadow:inset 0 0 0 1px #0c7569;background:#e6f5f0}
+.switch b{font-size:20px}.switch small{font-size:13px}
+.yes{color:#006851}.no{color:#795423}.label{font-size:11px;letter-spacing:.11em;text-transform:uppercase;font-weight:720;color:#52686e}
+.box{padding:20px;background:white;border:1px solid #dce5e2;border-radius:14px;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1.24fr;gap:16px}.box>*+*{margin-top:12px}
+.muted,summary,small{font-size:14px;color:#516970}.line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;justify-content:space-between}
+summary{cursor:pointer;color:#16665c;font-weight:600;min-height:28px}
+pre{margin:8px 0 0;background:#eff4f4;padding:12px;border-radius:8px;max-height:400px;overflow:auto;tab-size:2}
+.flow{display:grid;gap:8px}.node{padding:7px 10px;border-left:3px solid #acc2cb;background:#f3f7f8;border-radius:0 7px 7px 0;overflow-wrap:anywhere}
+.node span{display:block;color:#445f66;font-size:13px}.node.used{background:#e5f4ee;border-color:#228268}
+.callout{padding:13px 15px;border-radius:8px;background:#edf5f2;overflow-wrap:anywhere}.caution{background:#fff4db;color:#765120}
+select{font-size:14px;overflow:hidden;text-overflow:ellipsis;width:100%;margin-top:5px}
+#focus>div+div,#ledger details+details{border-top:1px solid #e4eae8}
+#focus>div{padding:9px 0;overflow-wrap:anywhere}
+#focus summary,#ledger summary{font-size:14px;line-height:1.55;padding:6px 0;color:#214550;font-weight:470;overflow-wrap:anywhere}
+#focus b{font-weight:650}.pill{display:inline-block;font:600 12px/1.6 ui-monospace,monospace;padding:1px 5px;margin:2px 3px 2px 0;border-radius:4px;background:#e8eff3;color:#29536a}
+.rejected,.removed,.displaced{background:#ffede1;color:#894320}.accepted,.survived{color:#146550;background:#dff3ea}
+#ledger{max-height:440px;overflow:auto}.small{font-size:14px}#tabs .mono{font-size:13px}#tabnote{font-size:14px}#notice:empty,#v2:empty,#hypo:empty{display:none}
+#v2,#hypo{overflow-wrap:anywhere}#notice{white-space:pre-line}.story{display:grid;gap:8px}.story p{max-width:86ch}
+#info p{max-width:100ch}#plan,#events,#more{overflow-wrap:anywhere}#meta{font-size:13px}
+@media(max-width:740px){main,header>div{padding-left:15px;padding-right:15px}header{padding:20px 0}.box{padding:14px}.grid{grid-template-columns:1fr}.switch{gap:7px}.switch button{padding:10px 12px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px}
+.switch button code{grid-column:span 2}.switch b{font-size:16px}.switch small{font-size:12px}.brand span{font-size:12px}main{padding-top:14px}main>*+*{margin-top:12px}
+h1{margin-top:15px}.line{gap:4px}h2{font-size:18px}.box>*+*{margin-top:10px}#tabs .mono{font-size:12px}#focus summary{font-size:13px}#tabnote{margin-top:6px}.story{font-size:15px}}
+</style></head>
+<body><header><div>
+<div class="brand"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div>PathProbe<span id="build"></span></div>
+<h1>Как PostgreSQL выбирал план</h1><code id="target"></code>
+</div></header>
+<main>
+<div class="line"><h2>План и условия опыта</h2><span class="muted" id="tabnote">Выберите запуск для разбора</span></div>
+<nav id="tabs" class="switch" aria-label="Запуски"></nav>
+<section class="box story" id="info" aria-live="polite">
+<h2 id="storyTitle"></h2><p id="story"></p><p id="detail"></p>
+<details><summary>Запрос, предсказание до опыта и отличия от первого запуска</summary><pre id="query"></pre><pre id="prediction" lang="en"></pre><pre id="changes"></pre></details>
+</section>
+<div id="notice" class="callout caution"></div>
+<div class="grid">
+<section class="box"><div class="label">EXPLAIN · отдельное планирование</div><h2>Выбранный план</h2>
+<div id="plan" class="flow"></div><p class="muted">Стоимость дана в единицах планировщика. Время исполнения запроса здесь не измерялось.</p>
+<div id="v2" class="callout small"></div><div id="hypo" class="callout small"></div>
+</section>
+<section class="box"><div class="label">PathProbe V1 · связи путей</div><h2>Судьба пути</h2>
+<label class="muted">Путь и его непосредственные родители<select id="choose"></select></label>
+<div id="focus"></div>
+<p class="muted">Раскройте событие, чтобы увидеть исходные поля. Номер пути действует в пределах одного запуска. Поле decided_by расширение вычисляет повторно.</p>
+</section></div>
+<section class="box" id="events">
+<div class="line"><h2>Журнал наблюдений</h2><span class="muted" id="count"></span></div>
+<label class="muted">Вид события<select id="filter"></select></label><div id="ledger"></div></section>
+<section class="box" id="more"><details><summary>Покрытие, настройки и контрольные суммы</summary><pre id="meta"></pre></details>
+<p class="muted">Каждый запуск содержит самостоятельные наблюдения. В V1 номера путей и событий различаются. Снимок survived говорит о присутствии пути в конкретный момент. У V2 собственные номера операций. Совпадение значений в двух снимках не доказывает тождество объектов.</p>
+</section>
+</main>
+<script type="application/json" id="data">__REPORT_DATA__</script>
+<script>
+'use strict';
+if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(...kids){this.textContent='';this.append(...kids)};
+const cases=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+const add=(el,tag,val,cl='')=>{let x=document.createElement(tag);x.textContent=val;x.className=cl;el.append(x);return x};
+const fmt=v=>JSON.stringify(v,null,2);
+const hits=r=>r.separate_explain.filter(n=>r.index&&n['Index Name']===r.index);
+const cost=n=>Number.isFinite(n['Total Cost'])?Number(n['Total Cost']).toFixed(2):'';
+const relevant=(r,n)=>r.index&&n.index_name===r.index;
+const children=p=>[p.subpath_id,p.outer_path_id,p.inner_path_id,...(p.child_path_ids||[])].filter(x=>x!=null);
+const nodeName=n=>'P'+n.path_id+' · '+n.pathtype+' '+n.rel+(n.required_outer?' от '+n.required_outer:'');
+const badge=(el,e)=>add(el,'span','#'+e.seq+' '+e.kind,'pill '+e.kind);
+function event(el,e){const row=add(el,'details',''),s=add(row,'summary','');badge(s,e);s.append(document.createTextNode(' '+e.pathtype+' '+e.rel+(e.path_id?' · P'+e.path_id:'')+(e.label?' · '+e.label:'')));add(row,'pre',fmt(e))}
+function show(i){
+ const r=cases[i], plan=r.separate_explain, root=plan[0], hit=hits(r), pathById=new Map(r.nodes.map(p=>[p.path_id,p]));
+ [...$('tabs').children].forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
+ $('target').textContent=r.index?'Индекс '+r.index:'Наблюдения планировщика';
+ $('build').textContent='PostgreSQL '+r.context.server+(r.context.source_revision_supplied?' · '+r.context.source_revision_supplied:'');
+ $('query').textContent=r.sql;$('prediction').textContent=r.prediction;$('changes').textContent=fmt(r.vs_first);
+ $('notice').textContent=[...r.evidence_limits,...(r.proposal?.evidence_limits||[])].join('\n');
+ $('meta').textContent=fmt({context:r.context,coverage:r.coverage,settings:r.settings,v2:r.v2,files:r.files});
+ $('plan').replaceChildren(); for(const n of plan){
+ const div=add($('plan'),'div','','node'+(hit.includes(n)?' used':''));
+ div.style.marginLeft=Math.min(n.at.split('.Plans').length-1,4)*13+'px';
+ add(div,'b',n['Node Type']+(n['Relation Name']?' · '+n['Relation Name']:''));
+ if(n['Index Name'])add(div,'code',' '+n['Index Name']);
+ add(div,'span','Стоимость '+cost(n)+' · строк по оценке '+(n['Plan Rows']??'—'))}
+ $('v2').textContent=r.v2?'V2 · '+r.v2.boundaries+' наблюдений, '+r.v2.ordered_diffs_verified+' проверенных сравнений списков. В '+r.v2.unchanged_with_candidate+' случаях был кандидат, а наблюдаемый список остался прежним. Сериализации плана с записью и в контроле совпали.':'';
+ $('hypo').replaceChildren();if(r.proposal){add($('hypo'),'b','Отдельная проба с гипотетическими индексами');for(const h of r.proposal.hypo_indexes||[])add($('hypo'),'p',h.name+' · '+h.fate+' · in_plan='+h.in_plan)}
+ const matches=r.nodes.filter(n=>relevant(r,n)), eventList=id=>r.ledger.filter(e=>e.path_id===id);
+ const direct=r.nodes.filter(n=>children(n).some(id=>matches.some(m=>m.path_id===id)));
+ const displaced=direct.filter(n=>eventList(n.path_id).some(e=>e.kind==='displaced'&&e.displacer_path_id));
+ let picked=displaced[0]||direct[0]||matches[0];
+ const excluded=r.ledger.filter(e=>e.kind==='excluded');
+ $('storyTitle').textContent=root['Node Type']+(r.index?(hit.length?' с указанным индексом':' без указанного индекса'):'');
+ let sentence=[];
+ if(i>0&&r.vs_first.same_sql&&r.vs_first.same_plan_outline)sentence.push('Узлы, связи и оценки в EXPLAIN совпадают с первым запуском.');
+ if(excluded.length)sentence.push('Для отдельных пар планировщик исключил '+[...new Set(excluded.map(e=>e.pathtype))].join(', ')+' до построения пути. События '+excluded.slice(0,6).map(e=>'#'+e.seq).join(', ')+'.');
+ if(r.index&&matches.length)sentence.push('В V1 с этим именем индекса связаны '+matches.map(n=>n.pathtype+' P'+n.path_id).slice(0,8).join(', ')+'.');
+ if(r.index&&!matches.length)sentence.push('В графе нет узла с таким именем индекса. Данных о причине недостаточно.');
+ $('story').textContent=sentence.join(' ');
+ let insight='';
+ if(displaced.length){
+ const p=displaced[0],loss=eventList(p.path_id).find(e=>e.kind==='displaced'),child=matches.find(m=>children(p).includes(m.path_id)),winner=pathById.get(loss.displacer_path_id);
+ if(winner&&child){
+ insight=p.pathtype+' P'+p.path_id+' использовал '+child.pathtype+' P'+child.path_id+'. Событие #'+loss.seq+' показывает, что его вытеснил '+winner.pathtype+' P'+winner.path_id+'.';
+ const own=matches.find(m=>children(winner).includes(m.path_id));
+ if(own)insight+=' В вытеснившем пути использован '+own.pathtype+' P'+own.path_id+(own.required_outer?' с параметризацией от '+own.required_outer:'')+'.';
+ picked=child}}
+ $('detail').textContent=insight;
+ const order=[...new Set([picked,...matches,...r.nodes].filter(Boolean))];
+ $('choose').replaceChildren(...order.map(n=>new Option(nodeName(n)+(n.index_name?' · '+n.index_name:''),n.path_id)));
+ function focus(){const n=pathById.get(+$('choose').value),box=$('focus');box.replaceChildren();if(!n){box.textContent='Нет узлов в сохранённом графе.';return}
+ const parents=r.nodes.filter(p=>children(p).includes(n.path_id));
+ for(const p of [n,...parents.slice(0,30)]){
+ const el=add(box,'div',''),name=add(el,'b',nodeName(p));if(p!==n)add(el,'span',p.inner_path_id===n.path_id?' · внутренний вход':p.outer_path_id===n.path_id?' · внешний вход':' · вход','muted');
+ const events=eventList(p.path_id);if(!events.length)add(el,'p','Нет событий для этого узла','muted'); events.forEach(e=>event(el,e))}
+ if(parents.length>30)add(box,'small','Показаны первые 30 родителей из '+parents.length)}
+ $('choose').onchange=focus;focus();
+ $('filter').replaceChildren(new Option('Все события',''),...Object.entries(r.counts).map(([k,v])=>new Option(k+' · '+v,k)));
+ function ledger(){const rows=r.ledger.filter(e=>!$('filter').value||e.kind===$('filter').value);$('ledger').replaceChildren();$('count').textContent=rows.length+' из '+r.ledger.length;rows.forEach(e=>event($('ledger'),e))}
+ $('filter').onchange=ledger;ledger();
+}
+cases.forEach((r,i)=>{
+ const b=add($('tabs'),'button','');b.type='button';b.onclick=()=>show(i);
+ add(b,'code',r.requested_switch||(!i?'Исходный запуск':r.case),'mono');
+ add(b,'b',r.separate_explain[0]['Node Type']);
+ add(b,'small',r.index?(hits(r).length?'Индекс в плане':'Индекса в плане нет'):'Стоимость '+cost(r.separate_explain[0]),hits(r).length?'yes':'no');
+});
+if(cases.length===1)$('tabnote').textContent='';show(0)
+</script></body></html>

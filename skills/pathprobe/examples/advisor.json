@@ -1,0 +1,37 @@
+{
+  "candidate": {"pathname":"","provider":"","cost_total":0.00,"rows":0,"winner_forbidden":false},
+  "target": {"relname":""},
+  "advisor": {"enabled":true,"truncated":false,"atom_limit":6,"atoms_seen":1,"atoms_kept":1,"atoms_dropped":0,"atom_truncated":false,"atoms":"ex5_h: a=","baseline_cost":457.00,"plan_cost":66.04,"query_level_benefit":390.96},
+  "hypo_indexes": [{"name":"adv_1","relname":"ex5_h","ddl":"CREATE INDEX adv_1 ON ex5_h (a)","injected":true,"in_plan":true,"accepted":3,"rejected":0,"survived":1,"displaced":1,"removed":0,"best_cost":66.04,"fate":"survived","index_build":{"calls":{"plain":1,"saop_bitmap":0,"or_arm":0},"generated":1,"not_generated":[]}},{"name":"adv_2","relname":"ex5_h","ddl":"CREATE INDEX adv_2 ON ex5_h (a) INCLUDE (id, b, pad)","injected":true,"in_plan":false,"accepted":0,"rejected":2,"survived":0,"displaced":0,"removed":0,"best_cost":66.17,"fate":"rejected","index_build":{"calls":{"plain":1,"saop_bitmap":0,"or_arm":0},"generated":1,"not_generated":[]}}],
+  "candidates": [],
+  "version": "1.1",
+  "query": "SELECT * FROM ex5_h WHERE a = 7",
+  "rels": {"1":"ex5_h"},
+  "events": [
+    {"seq":1,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":2,"src":"p0","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"survived","path_id":1,"origin":"real"},
+    {"seq":3,"src":"p1","rel":"{1}","pathtype":"IndexScan","cost_startup":0.29,"cost_total":84.44,"kind":"accepted","path_id":2,"label":"hypo:adv_1","origin":"proposed","gap_cost":372.56},
+    {"seq":4,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"displaced","path_id":1,"displacer_path_id":2,"displacer_seq":3,"other_pathtype":"IndexScan","origin":"real","gap_cost":372.56,"decided_by":"cost"},
+    {"seq":5,"src":"p1","rel":"{1}","pathtype":"BitmapHeapScan","cost_startup":4.44,"cost_total":66.04,"kind":"accepted","path_id":3,"label":"hypo:adv_1","origin":"proposed","gap_cost":18.40},
+    {"seq":6,"src":"p1","rel":"{1}","pathtype":"IndexScan","cost_startup":0.29,"cost_total":84.44,"kind":"displaced","path_id":2,"displacer_path_id":3,"displacer_seq":5,"other_pathtype":"BitmapHeapScan","label":"hypo:adv_1","origin":"proposed","gap_cost":18.40,"decided_by":"cost"},
+    {"seq":7,"src":"p1","rel":"{1}","pathtype":"BitmapHeapScan","cost_startup":4.44,"cost_total":66.04,"kind":"survived","path_id":3,"label":"hypo:adv_1","origin":"proposed"},
+    {"seq":8,"src":"p1","rel":"{1}","pathtype":"IndexOnlyScan","cost_startup":0.41,"cost_total":84.57,"kind":"rejected","path_id":4,"dominator_path_id":3,"dominator_pathtype":"BitmapHeapScan","dominator_seq":5,"label":"hypo:adv_2","origin":"proposed","decided_by":"cost"},
+    {"seq":9,"src":"p1","rel":"{1}","pathtype":"BitmapHeapScan","cost_startup":4.57,"cost_total":66.17,"kind":"rejected","path_id":5,"dominator_path_id":3,"dominator_pathtype":"BitmapHeapScan","dominator_seq":5,"label":"hypo:adv_2","origin":"proposed","decided_by":"cost"},
+    {"seq":10,"src":"p1","rel":"?","pathtype":"BitmapHeapScan","cost_startup":4.44,"cost_total":66.04,"kind":"accepted","path_id":3,"label":"hypo:adv_1","origin":"proposed"}
+  ],
+  "paths": [
+    {"path_id":1,"pathtype":"SeqScan","rel":"{1}","rows":20},
+    {"path_id":2,"pathtype":"IndexScan","rel":"{1}","rows":20,"hypothetical_index":true},
+    {"path_id":3,"pathtype":"BitmapHeapScan","rel":"{1}","subpath_id":2,"rows":20,"hypothetical_index":true},
+    {"path_id":4,"pathtype":"IndexOnlyScan","rel":"{1}","rows":20,"hypothetical_index":true},
+    {"path_id":5,"pathtype":"BitmapHeapScan","rel":"{1}","subpath_id":4,"rows":20,"hypothetical_index":true}
+  ],
+  "limits": {"events_truncated":false,"summary_truncated":false,"max_events":10000,"max_summary_entries":128},
+  "coverage": {"survived_snapshot":true,"add_path_accepted":true,"add_path_rejected":true,"add_path_displaced":true,"add_path_removed":true,"add_path_precheck":true,"join_excluded":true,"index_build":true},
+  "summary": [
+    {"rel":"{1}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":457.00},
+    {"rel":"{1}","strategy":"IndexScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":0},
+    {"rel":"{1}","strategy":"BitmapHeapScan","excluded":0,"skipped":0,"rejected":1,"accepted":1,"survived":1,"best_cost":66.04},
+    {"rel":"{1}","strategy":"IndexOnlyScan","excluded":0,"skipped":0,"rejected":1,"accepted":0,"survived":0}
+  ]
+}

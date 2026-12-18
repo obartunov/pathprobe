@@ -1,0 +1,11 @@
+{
+  "prediction": "Hash join should be excluded and an orders index path may now appear under Merge Join.",
+  "query_sha256": "df24006da379ca6db620dbf6b163b47dc26758c53f423040baa2044897dcdd9e",
+  "requested_switch": "enable_hashjoin=off",
+  "source_revision_supplied": "f03a0f8",
+  "request_full": true,
+  "request_v2": true,
+  "max_events": 10000,
+  "specification": null,
+  "recorded_before_unix": 1797590769.0626059
+}

@@ -1,5 +1,10 @@
 # Boundary observer (PathProbe V2, experimental)
 
+To inspect a real capture without building PostgreSQL, run the
+[offline boundary example](../user/pathprobe-skill.md#check-a-v2-boundary).
+It includes a control and verifies both ordered arrays. The same
+[skill](../../skills/pathprobe/SKILL.md) can read V1 event logs separately.
+
 ## Architecture
 
 A planner operation is a black box. Capture the ordered arrays of projected

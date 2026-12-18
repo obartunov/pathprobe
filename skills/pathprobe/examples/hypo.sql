@@ -1,0 +1,1 @@
+SELECT * FROM ex5_h WHERE a = 7

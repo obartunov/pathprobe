@@ -1,0 +1,11 @@
+{
+  "files": {
+    "query.sql": "18086d92522d7000e5238e70acfb284413aa693f722202dd34e9d4d08353056d",
+    "prediction.json": "6ea6a56ecb5df5a96c6ee0a813c9454908c1fab8b56ca17fa0acb73908c638d6",
+    "plan.json": "73a0509a2549aa45f55686f519015b81a80bf3093ac3ab75b6c6ffc8293cfab7",
+    "v1.json": "b0171f870a5c693cff24fb771d8065bbe11103d9bb397fe69a26872cd6b7d1b9",
+    "proposal.json": "10e954bdab4569a60260c93ebb6b0638cb9e66c41901b1c4a06a3a6749256bd5",
+    "context.json": "33a5ac9970f19e95e043405702585b5c0a0055b926be454750140e75b7150395"
+  },
+  "scope": "Capture finished. Separate planning calls in one snapshot. Verify the evidence next."
+}

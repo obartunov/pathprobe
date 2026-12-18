@@ -1,0 +1,28 @@
+{
+  "prediction": "on_a will be in the resulting plan, while on_b will be injected without a generated path.",
+  "query_sha256": "18086d92522d7000e5238e70acfb284413aa693f722202dd34e9d4d08353056d",
+  "requested_switch": null,
+  "source_revision_supplied": "f03a0f8",
+  "request_full": true,
+  "request_v2": false,
+  "max_events": 10000,
+  "specification": {
+    "hypo_indexes": [
+      {
+        "name": "on_a",
+        "relname": "ex5_h",
+        "columns": [
+          "a"
+        ]
+      },
+      {
+        "name": "on_b",
+        "relname": "ex5_h",
+        "columns": [
+          "b"
+        ]
+      }
+    ]
+  },
+  "recorded_before_unix": 1797590770.2268994
+}

@@ -1,0 +1,40 @@
+{
+  "candidate": {"pathname":"cA","provider":"t","cost_total":10.00,"rows":1,"winner_forbidden":true},
+  "target": {"relname":"gr_c"},
+  "fate": {"fate":"removed","winner_strategy":"SeqScan","winner_cost":145.00,"gap":-135.00},
+  "advisor": {"enabled":false,"truncated":false,"atom_limit":6,"atoms_seen":0,"atoms_kept":0,"atoms_dropped":0,"atom_truncated":false,"plan_cost":834.39},
+  "hypo_indexes": [],
+  "candidates": [{"pathname":"cA","target":"gr_c","provider":"t","injected":true,"winner_forbidden":true,"cost_total":10.00,"rows":1,"fate":"removed","winner_strategy":"SeqScan","winner_cost":145.00,"gap":-135.00,"event_counts":{"accepted":1,"rejected":0,"survived":1,"displaced":0,"removed":1}},{"pathname":"cB","target":"gr_c","provider":"t","injected":true,"winner_forbidden":true,"cost_total":10.15,"rows":1,"fate":"survived_upper","winner_strategy":"SeqScan","winner_cost":145.00,"gap":-134.85,"event_counts":{"accepted":3,"rejected":0,"survived":1,"displaced":0,"removed":0}},{"pathname":"cN","target":"gr_c","provider":"t","injected":true,"winner_forbidden":true,"cost_total":10.09,"rows":1,"fate":"rejected","winner_strategy":"SeqScan","winner_cost":145.00,"gap":-134.91,"event_counts":{"accepted":0,"rejected":1,"survived":0,"displaced":0,"removed":0}},{"pathname":"cD","target":"gr_c","provider":"t","injected":true,"winner_forbidden":true,"cost_total":10.50,"rows":1,"fate":"rejected","winner_strategy":"SeqScan","winner_cost":145.00,"gap":-134.50,"event_counts":{"accepted":0,"rejected":1,"survived":0,"displaced":0,"removed":0}}],
+  "version": "1.1",
+  "query": "SELECT * FROM gr_c ORDER BY region, id",
+  "rels": {"1":"gr_c"},
+  "events": [
+    {"seq":1,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":145.00,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":2,"src":"p0","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":145.00,"kind":"survived","path_id":1,"origin":"real"},
+    {"seq":3,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.00,"kind":"accepted","path_id":2,"label":"cA","origin":"proposed","disabled_nodes":1},
+    {"seq":4,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.00,"kind":"survived","path_id":2,"label":"cA","origin":"proposed","disabled_nodes":1},
+    {"seq":5,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.15,"kind":"accepted","path_id":3,"label":"cB","origin":"proposed","disabled_nodes":1},
+    {"seq":6,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.15,"kind":"survived","path_id":3,"label":"cB","origin":"proposed","disabled_nodes":1},
+    {"seq":7,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.09,"kind":"rejected","path_id":4,"dominator_path_id":3,"dominator_pathtype":"CustomScan","dominator_seq":5,"label":"cN","origin":"proposed","decided_by":"pathkeys","disabled_nodes":1},
+    {"seq":8,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.00,"kind":"removed","path_id":2,"remover_path_id":4,"remover_seq":7,"remover_pathtype":"CustomScan","label":"cA","origin":"proposed","decided_by":"pathkeys","disabled_nodes":1},
+    {"seq":9,"src":"wp","rel":"{1}","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.50,"kind":"rejected","path_id":5,"dominator_path_id":3,"dominator_pathtype":"CustomScan","dominator_seq":5,"label":"cD","origin":"proposed","decided_by":"cost","disabled_nodes":1},
+    {"seq":10,"src":"p1","rel":"?","pathtype":"Sort","cost_startup":809.39,"cost_total":834.39,"kind":"accepted","path_id":6,"origin":"real"},
+    {"seq":11,"src":"wp","rel":"?","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.15,"kind":"accepted","path_id":3,"label":"cB","origin":"proposed","disabled_nodes":1},
+    {"seq":12,"src":"p1","rel":"?","pathtype":"Sort","cost_startup":809.39,"cost_total":834.39,"kind":"accepted","path_id":6,"origin":"real"},
+    {"seq":13,"src":"wp","rel":"?","pathtype":"CustomScan","cost_startup":0.00,"cost_total":10.15,"kind":"accepted","path_id":3,"label":"cB","origin":"proposed","disabled_nodes":1}
+  ],
+  "paths": [
+    {"path_id":1,"pathtype":"SeqScan","rel":"{1}","rows":10000},
+    {"path_id":2,"pathtype":"CustomScan","rel":"{1}","rows":1},
+    {"path_id":3,"pathtype":"CustomScan","rel":"{1}","rows":1},
+    {"path_id":4,"pathtype":"CustomScan","rel":"{1}","rows":1},
+    {"path_id":5,"pathtype":"CustomScan","rel":"{1}","rows":1},
+    {"path_id":6,"pathtype":"Sort","rel":"?","subpath_id":1,"rows":10000}
+  ],
+  "limits": {"events_truncated":false,"summary_truncated":false,"max_events":10000,"max_summary_entries":128},
+  "coverage": {"survived_snapshot":true,"add_path_accepted":true,"add_path_rejected":true,"add_path_displaced":true,"add_path_removed":true,"add_path_precheck":true,"join_excluded":true,"index_build":true},
+  "summary": [
+    {"rel":"{1}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":145.00},
+    {"rel":"{1}","strategy":"CustomScan","excluded":0,"skipped":0,"rejected":2,"accepted":2,"survived":2,"best_cost":10.00}
+  ]
+}

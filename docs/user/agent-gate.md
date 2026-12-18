@@ -5,6 +5,10 @@ running it.  `pathprobe` provides structured planner evidence for that step:
 evidence for a deterministic policy.  It does not provide the policy, and it is
 not itself a gate.
 
+For a worked investigation, use the [PathProbe skill](pathprobe-skill.md).
+It checks the trace, follows competitors and compares controlled experiments.
+The operator still decides how to use that evidence.
+
 ## Flow
 
 ```text

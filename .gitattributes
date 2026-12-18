@@ -1,1 +1,4 @@
 patches/*.patch -whitespace
+
+# Preserve the exact input bytes checked by the capture manifests.
+skills/pathprobe/examples/** text eol=lf

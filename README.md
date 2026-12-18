@@ -37,6 +37,37 @@ survived at the base relation but no join using it won.  With
 `enable_mergejoin = off` it reports merge join as `excluded`, where `EXPLAIN`
 shows only its absence.  See [example 1](docs/examples/01-explain-is-not-enough.md).
 
+## Try the PathProbe skill offline
+
+The [PathProbe skill](skills/pathprobe/SKILL.md) gives an agent a way
+to investigate a planner decision and show the events behind its answer.
+You can also run the same Python tools directly.
+
+Why did an index disappear from a join plan? Replay three recorded runs
+of the same query. In two runs the final plan tree is identical. In one,
+a merge join using the index was accepted and later displaced. In the
+other, merge join was excluded before a path was built.
+
+From the repository root, use Python 3.9 or later and its standard library.
+The saved traces are enough to run this example.
+
+```sh
+out=$(mktemp -d)
+python3 -B skills/pathprobe/scripts/study.py \
+  skills/pathprobe/examples/base \
+  skills/pathprobe/examples/merge-off \
+  skills/pathprobe/examples/hash-off \
+  --index ex1_orders_customer_idx \
+  --html "$out/joins.html" > "$out/joins.json"
+printf '%s\n' "$out/joins.html"
+```
+
+Open the printed file in a browser to follow each path and its competitors.
+The [skill guide](docs/user/pathprobe-skill.md) walks through the evidence,
+hypothetical indexes, V2 snapshots and a new experiment on a local lab
+server. See [the example prompt](docs/user/pathprobe-skill.md#use-the-skill-with-an-agent)
+to run this investigation with an agent.
+
 ## What pathprobe observes
 
 ```text
@@ -89,54 +120,57 @@ checked and fixed: [advisor audit](docs/technical/advisor-audit.md).
 
 ## Current status
 
-The current line is v1.3 plus the lifecycle work: candidate fates derived
-only from observed events, explicit coverage, DISPLACED events from
-`add_path()`, and the fate of hypothetical indexes from the
-`build_index_paths()` hook.  Extension SQL level 1.1, JSON format version
-1.1.  Development targets PostgreSQL 20devel (master).
+The V1 lifecycle diagnostics use extension SQL level 1.1 and JSON format
+1.1. The experimental V2 observer on this branch targets PostgreSQL
+20devel snapshot `f03a0f8`. The skill can read saved traces from both.
 
 ## Experimental V2: boundary observation
 
-This development branch adds ordered input/output snapshots and a verified
-value diff, alongside the V1 event diagnostics. See
-[boundary observer](docs/technical/boundary-v2.md) for the exact patch order,
-SQL API, offline viewer and tested scope. This branch requires the additional
-V2 core patch; it is not a production release.
+V2 records ordered input and output snapshots for both regular and
+partial paths. The viewer verifies each edit against the output.
+A boundary comparison shows changes in recorded values. Use the V1
+events for evidence about individual decisions. See the
+[boundary observer](docs/technical/boundary-v2.md) for the API, build
+and tested scope. This branch is for experiments on a dedicated test server.
 
 ## Install
 
-```sh
-make PG_CONFIG=/path/to/pg_config
-make PG_CONFIG=/path/to/pg_config install
-make PG_CONFIG=/path/to/pg_config installcheck
-```
+To analyze existing traces, use the [offline skill](docs/user/pathprobe-skill.md).
+To build the extension from this branch, follow the
+[three-patch sequence](docs/technical/boundary-v2.md#tested-baseline-and-build)
+on a dedicated lab server. This checkout builds the V2 observer into
+the same library. After installing it, register the V1 functions in
+the test database.
 
 ```sql
 CREATE EXTENSION pathprobe;
 ```
 
+For V2 captures, also register the experimental function in the same
+schema using [tools/boundary/install.sql](tools/boundary/install.sql)
+as described in the build guide. This requires a superuser.
+
 A loaded extension adds planner hook dispatch even when no probe is active.
-Use it for targeted diagnostics, tests and preflight checks, not as tracing
-for every production query; see [overhead](docs/technical/overhead.md).
+Use it for targeted diagnostics, tests and preflight checks.
+See [overhead](docs/technical/overhead.md).
 
 ## Core hooks patch and coverage
 
-Full coverage needs a server built with
-[patches/pathprobe-core-hooks.patch](patches/pathprobe-core-hooks.patch)
-(hook pointers in `add_path()`, the join precheck and `build_index_paths()`;
-no injection points).  See [patches/APPLYING.md](patches/APPLYING.md).
-Built without the patch (and without `-DHAVE_PATHPROBE_HOOKS`), the extension
-still works with reduced coverage.
+The [V1 core hooks patch](patches/pathprobe-core-hooks.patch) supplies
+hooks for `add_path()`, the join precheck and `build_index_paths()`.
+Earlier V1 builds may record fewer decisions. This branch also requires
+the ownership and boundary patches. See [patch instructions](patches/APPLYING.md).
 
-Every JSON report has a `coverage` object: which planner decision points
-were instrumented in this run.  Missing events are not treated as facts: the
-absence of an event is evidence only for a covered point, and an uncovered
-point gives an `unknown` fate.
+Read the V1 `coverage` object before interpreting missing events.
+It records the decision points instrumented in this run. Check for
+truncation as well. If the relevant observation was disabled or the
+trace ended too early, the path's fate can remain `unknown`.
 
 ```text
 add_path_accepted, add_path_displaced  core patch and pathprobe.log_accepted
                                        (the propose functions turn it on)
 add_path_rejected                      core patch and pathprobe.min_gap = 0
+add_path_removed                       core patch with the removal hook
 add_path_precheck                      core patch
 index_build                            core patch with the index path hook;
                                        propose functions, hypothetical indexes
@@ -223,11 +257,21 @@ each a psql script under `examples/` with structural checks
 
 ## Testing
 
+The skill and V2 viewer each have an offline test suite.
+
+```sh
+python3 -B skills/pathprobe/tests/test_pathprobe.py
+python3 -B tools/boundary/test_render.py
+```
+
+For a prepared lab server, the extension tests and examples cover the
+following areas.
+
 ```text
 make installcheck             pg_regress slices: observation, propose,
                               agent output, combinatorial invariants
                               (hand-written and generated), security,
-                              lifecycle
+                              lifecycle, GEQO dispatch and V2 boundaries
 t/010, t/011 (prove)          native Perl TAP model tests over
                               PostgreSQL::Test::Cluster: security boundary
                               and lifecycle correctness; smoke, pairwise,
@@ -264,6 +308,9 @@ and [example 6](docs/examples/06-agent-preflight.md).
 
 ```text
 docs/user/quickstart.md           first commands
+docs/user/pathprobe-skill.md      replay, agent prompts and live capture
+skills/pathprobe/SKILL.md         portable agent instructions
+docs/technical/boundary-v2.md     V2 snapshots, build and verified viewer
 docs/user/reading-output.md       event words, sources, summary
 docs/user/proposed-paths.md       candidate injection and fate
 docs/user/advisor.md              advisor and hypothetical indexes
@@ -282,9 +329,9 @@ docs/testing/                     model-based tests, generator, test matrix
 
 ## Limitations
 
-- Reduced builds see less: without the core patch only survivor snapshots
-  and join exclusions are observed; without the index path hook there is no
-  `not_generated`.
+- Older V1 traces can have reduced coverage. A build without core hooks
+  observes only survivor snapshots and join exclusions. A missing index
+  path hook leaves `not_generated` unobservable.
 - Hypothetical index paths that end up only inside a BitmapAnd/BitmapOr
   carry no label; their outcome is `unknown(outcome_not_observed)`.
 - When `apply_scanjoin_target_to_paths()` rebuilds a pathlist, the paths it

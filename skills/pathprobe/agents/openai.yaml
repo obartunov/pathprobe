@@ -1,0 +1,14 @@
+interface:
+  display_name: PathProbe
+  short_description: Проверка решений планировщика PostgreSQL по трассам
+  default_prompt: Используй $pathprobe и на встроенном примере покажи, почему индекс
+    не попал в план и что ещё нужно проверить.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

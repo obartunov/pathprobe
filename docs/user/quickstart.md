@@ -7,6 +7,11 @@ EXPLAIN    what plan was chosen
 pathprobe  what happened to planner paths before the choice became final
 ```
 
+For a first example without a server, try the [PathProbe skill](pathprobe-skill.md).
+It replays a join under three planner settings using Python and saved traces.
+For the SQL tutorial below, first [build and install this branch](../technical/boundary-v2.md#tested-baseline-and-build)
+on the matching patched PostgreSQL snapshot.
+
 ## Install
 
 ```sql

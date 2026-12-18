@@ -1,6 +1,20 @@
 # Release / import checklist
 
-Short checklist for landing the pathprobe import.
+For this branch use the [V2 build procedure](docs/technical/boundary-v2.md#tested-baseline-and-build).
+Run the [offline skill example](docs/user/pathprobe-skill.md#try-the-three-recorded-runs)
+and the two Python suites from a clean checkout before publishing the skill.
+
+```sh
+python3 -B skills/pathprobe/tests/test_pathprobe.py
+python3 -B tools/boundary/test_render.py
+```
+
+Keep the skill directory self-contained. When changing the boundary
+format, check both `tools/boundary/` and the portable renderer under
+`skills/pathprobe/viewer/`. Use synthetic data for public examples.
+Keep each capture together with its original manifest and prediction.
+
+## Extension checklist
 
 ```text
 build:        make PG_CONFIG=<pg_config>

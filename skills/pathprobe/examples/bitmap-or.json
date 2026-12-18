@@ -1,0 +1,29 @@
+{
+  "candidate": {"pathname":"","provider":"","cost_total":0.00,"rows":0,"winner_forbidden":false},
+  "target": {"relname":""},
+  "advisor": {"enabled":false,"truncated":false,"atom_limit":6,"atoms_seen":0,"atoms_kept":0,"atoms_dropped":0,"atom_truncated":false,"baseline_cost":507.00,"plan_cost":507.00,"query_level_benefit":0.00},
+  "hypo_indexes": [{"name":"or_a_b","relname":"ex5_h","ddl":null,"injected":true,"in_plan":false,"accepted":0,"rejected":0,"survived":0,"displaced":0,"removed":0,"fate":"unknown","fate_reason":"outcome_not_observed","index_build":{"calls":{"plain":1,"saop_bitmap":0,"or_arm":2},"generated":2,"not_generated":["no_useful_input"]}}],
+  "candidates": [],
+  "version": "1.1",
+  "query": "SELECT * FROM ex5_h WHERE a = 7 OR b = 9",
+  "rels": {"1":"ex5_h"},
+  "events": [
+    {"seq":1,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":507.00,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":2,"src":"p0","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":507.00,"kind":"survived","path_id":1,"origin":"real"},
+    {"seq":3,"src":"p1","rel":"{1}","pathtype":"BitmapHeapScan","cost_startup":458.94,"cost_total":672.24,"kind":"rejected","path_id":2,"dominator_path_id":1,"dominator_pathtype":"SeqScan","dominator_seq":1,"origin":"real","decided_by":"cost"},
+    {"seq":4,"src":"p1","rel":"?","pathtype":"SeqScan","cost_startup":0.00,"cost_total":507.00,"kind":"accepted","path_id":1,"origin":"real"}
+  ],
+  "paths": [
+    {"path_id":1,"pathtype":"SeqScan","rel":"{1}","rows":420},
+    {"path_id":2,"pathtype":"BitmapHeapScan","rel":"{1}","subpath_id":3,"rows":420},
+    {"path_id":3,"pathtype":"BitmapOr","rel":"{1}","child_path_ids":[4,5]},
+    {"path_id":4,"pathtype":"IndexScan","rel":"{1}","rows":420,"hypothetical_index":true},
+    {"path_id":5,"pathtype":"IndexScan","rel":"{1}","rows":420,"hypothetical_index":true}
+  ],
+  "limits": {"events_truncated":false,"summary_truncated":false,"max_events":10000,"max_summary_entries":128},
+  "coverage": {"survived_snapshot":true,"add_path_accepted":true,"add_path_rejected":true,"add_path_displaced":true,"add_path_removed":true,"add_path_precheck":true,"join_excluded":true,"index_build":true},
+  "summary": [
+    {"rel":"{1}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":507.00},
+    {"rel":"{1}","strategy":"BitmapHeapScan","excluded":0,"skipped":0,"rejected":1,"accepted":0,"survived":0}
+  ]
+}

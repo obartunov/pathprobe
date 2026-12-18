@@ -1,0 +1,18 @@
+{
+  "version": "1.1",
+  "query": "SELECT * FROM ex5_h WHERE a = 7",
+  "rels": {"1":"ex5_h"},
+  "events": [
+    {"seq":1,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":2,"src":"p0","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"survived","path_id":1,"origin":"real"},
+    {"seq":3,"src":"p1","rel":"?","pathtype":"SeqScan","cost_startup":0.00,"cost_total":457.00,"kind":"accepted","path_id":1,"origin":"real"}
+  ],
+  "paths": [
+    {"path_id":1,"pathtype":"SeqScan","rel":"{1}","rows":20}
+  ],
+  "limits": {"events_truncated":false,"summary_truncated":false,"max_events":10000,"max_summary_entries":128},
+  "coverage": {"survived_snapshot":true,"add_path_accepted":true,"add_path_rejected":true,"add_path_displaced":true,"add_path_removed":true,"add_path_precheck":true,"join_excluded":true,"index_build":false},
+  "summary": [
+    {"rel":"{1}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":457.00}
+  ]
+}
