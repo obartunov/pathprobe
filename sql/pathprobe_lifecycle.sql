@@ -33,7 +33,30 @@ ORDER BY n;
 
 -- 3. coverage: propose observes acceptance and displacement; with min_gap
 -- set, rejections are not covered
-SELECT pathprobe_propose_json('SELECT * FROM lc_a WHERE id = 7', '{"advise":true}')::jsonb->'coverage' AS coverage;
+-- Check the optional post-dispatch flag separately against the actual phases.
+SELECT (pathprobe_propose_json('SELECT * FROM lc_a WHERE id = 7', '{"advise":true}')::jsonb
+        ->'coverage') - 'post_pathlist_dispatch' AS coverage;
+\pset format unaligned
+WITH obs AS MATERIALIZED (
+  SELECT pathprobe_json('SELECT * FROM lc_a JOIN lc_b USING (id)')::jsonb AS j
+)
+SELECT bool_and(jsonb_typeof(j->'coverage'->'post_pathlist_dispatch') = 'boolean') AS flag,
+       bool_or(e->>'src' = 'p0') AS base, bool_or(e->>'src' = 'j2') AS joined,
+       bool_and(e->>'snapshot_phase' IS NOT DISTINCT FROM
+                CASE WHEN (j->'coverage'->>'post_pathlist_dispatch')::boolean
+                     THEN 'post_dispatch' ELSE 'local_hook' END) AS phases
+FROM obs, jsonb_array_elements(j->'events') e
+WHERE e->>'kind' = 'survived' AND e->>'src' IN ('p0','j2');
+WITH prop AS MATERIALIZED (
+  SELECT pathprobe_propose_json('SELECT * FROM lc_a WHERE id = 7',
+    '{"target":{"relname":"lc_a"},"candidate":{"pathname":"probe","provider":"t"},
+      "cost":{"total_cost":0.5,"rows":1}}')::jsonb AS j
+)
+SELECT j->'events' @> '[{"src":"p0","snapshot_phase":"pre_injection"}]' AS baseline,
+       j->'events' @> '[{"src":"wp","custom_name":"ProposedPath","label":"probe"}]' AS proposed,
+       j->'paths' @> '[{"custom_name":"ProposedPath","child_path_ids":[]}]' AS leaf
+FROM prop;
+\pset format aligned
 SET pathprobe.min_gap = 1;
 SELECT pathprobe_json('SELECT * FROM lc_a WHERE id = 7')::jsonb->'coverage'->>'add_path_rejected' AS rejected_covered;
 RESET pathprobe.min_gap;

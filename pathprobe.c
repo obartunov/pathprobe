@@ -36,6 +36,7 @@
 #include "nodes/bitmapset.h"
 #include "nodes/parsenodes.h"
 #include "nodes/pathnodes.h"
+#include "nodes/extensible.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -259,6 +260,10 @@ uint32
 pathprobe_coverage(void)
 {
 	uint32		cov = PP_COV_SURVIVED;
+
+#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	cov |= PP_COV_POST_PATHLIST;
+#endif
 
 #ifdef HAVE_PATHPROBE_HOOKS
 	cov |= PP_COV_PRECHECK;
@@ -485,6 +490,9 @@ path_child_list(Path *path, List **list, Path **pair, int *npair)
 	*npair = 0;
 	switch (nodeTag(path))
 	{
+		case T_CustomPath:
+			*list = ((CustomPath *) path)->custom_paths;
+			return true;
 		case T_AppendPath:
 			*list = ((AppendPath *) path)->subpaths;
 			return true;
@@ -591,6 +599,18 @@ pelog_register_path(PathEventLog *log, Path *path)
 			child_ids[nchildren++] = pelog_register_path(log, pair[i]);
 	}
 
+	log->nodes[idx].custom_name = NULL;
+	log->nodes[idx].is_proposed_custom = false;
+	if (IsA(path, CustomPath))
+	{
+		CustomPath *cp = (CustomPath *) path;
+
+		if (cp->methods && cp->methods->CustomName)
+			log->nodes[idx].custom_name = MemoryContextStrdup(log->mcxt,
+													cp->methods->CustomName);
+		log->nodes[idx].is_proposed_custom =
+			pathprobe_path_label(path) != NULL;
+	}
 	log->nodes[idx].id = id;
 	log->nodes[idx].pathtype = path->pathtype;
 	log->nodes[idx].relids = path->parent ?
@@ -765,17 +785,15 @@ pelog_intern_relids(PathEventLog *log, Relids r)
 }
 
 /* -------------------------------------------------------------------------
- * probe0: set_rel_pathlist_hook
- *
- * Records survivors from rel->pathlist after add_path() has finished.
- * kind=PEK_SURVIVED, source=PATH_SOURCE_REL_HOOK.
- *
- * Limitation: does not see rejected paths - that requires probe1 (core patch).
+ * Base-relation frontier snapshot.
+ * Ordinary observation uses the post-dispatch core hook when present;
+ * otherwise this is a local hook-chain snapshot. Propose captures a separate
+ * snapshot immediately before injection. None is a final-plan claim.
+ * Rejected paths require probe1 (core patch).
  * -------------------------------------------------------------------------
  */
-static void
-probe0_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
-						Index rti, RangeTblEntry *rte)
+void
+pathprobe_snapshot_base(RelOptInfo *rel, RangeTblEntry *rte, bool pre_injection)
 {
 	ListCell   *lc;
 	PathEvent	ev;
@@ -783,22 +801,20 @@ probe0_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
 	Path	   *cheap_total = NULL;
 	Path	   *cheap_startup = NULL;
 
-	/* Passthrough if not active */
 	if (pathprobe_active_log == NULL)
-		goto chain;
+		return;
 
 	/* v0: base relations only; join rels handled by join hook later */
 	if (rel->reloptkind != RELOPT_BASEREL)
-		goto chain;
+		return;
 
 	/*
 	 * If probe1 (add_path hook) is active, it already recorded events for
 	 * every path at competition time. probe0 would duplicate those as
 	 * PEK_SURVIVED with source=REL_HOOK.
 	 *
-	 * We still emit probe0 events so the log shows the final frontier
-	 * explicitly - useful when probe1 is absent. When probe1 is present,
-	 * source field distinguishes the two layers.
+	 * We still emit probe0 events so the log shows the frontier at this
+	 * observation point, even when probe1 is absent.
 	 *
 	 * Future: add opt-in dedup by (relid, pathtype) if log grows noisy.
 	 */
@@ -842,9 +858,16 @@ probe0_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
 		ev.cost_startup = path->startup_cost;
 		ev.cost_total = path->total_cost;
 		ev.disabled_nodes = path->disabled_nodes;
-		ev.relids = bms_copy(rel->relids);	/* snapshot */
+		ev.relids = pelog_intern_relids(pathprobe_active_log, rel->relids);
 		strlcpy(ev.relname, relname, sizeof(ev.relname));
 		ev.path_id = pelog_path_id(pathprobe_active_log, path);
+		ev.pre_injection = pre_injection;
+		{
+			const char *label = pathprobe_path_label(path);
+
+			if (label)
+				ev.label = MemoryContextStrdup(pathprobe_active_log->mcxt, label);
+		}
 
 		/* reverse-case annotation (string literals: static lifetime) */
 		if (path == cheap_startup && cheap_startup != cheap_total)
@@ -855,10 +878,19 @@ probe0_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
 
 		pelog_append(pathprobe_active_log, &ev);
 	}
+}
 
-chain:
+static void
+probe0_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
+						Index rti, RangeTblEntry *rte)
+{
+	/* In stock builds this is only a local hook-chain snapshot. */
 	if (prev_set_rel_pathlist_hook)
 		prev_set_rel_pathlist_hook(root, rel, rti, rte);
+	/* Propose has its own explicit before-injection and per-candidate snapshots.
+	 * Keep one survival event per injection, not a second accounting event. */
+	if (pathprobe_active_log && !pathprobe_active_log->proposal_mode)
+		pathprobe_snapshot_base(rel, rte, false);
 }
 
 /* -------------------------------------------------------------------------
@@ -1506,8 +1538,13 @@ _PG_init(void)
 							 PGC_USERSET, 0, NULL, NULL, NULL);
 
 	MarkGUCPrefixReserved("pathprobe");
+#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	prev_set_rel_pathlist_hook = pathprobe_post_rel_pathlist_hook;
+	pathprobe_post_rel_pathlist_hook = probe0_set_rel_pathlist;
+#else
 	prev_set_rel_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = probe0_set_rel_pathlist;
+#endif
 
 	prev_ExplainOneQuery = ExplainOneQuery_hook;
 	ExplainOneQuery_hook = pathprobe_ExplainOneQuery;
@@ -1544,7 +1581,11 @@ _PG_init(void)
 void
 _PG_fini(void)
 {
+#ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
+	pathprobe_post_rel_pathlist_hook = prev_set_rel_pathlist_hook;
+#else
 	set_rel_pathlist_hook = prev_set_rel_pathlist_hook;
+#endif
 	ExplainOneQuery_hook = prev_ExplainOneQuery;
 	explain_per_plan_hook = prev_explain_per_plan;
 #ifdef HAVE_PATHPROBE_HOOKS

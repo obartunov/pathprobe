@@ -15,15 +15,15 @@ synthetic data from PostgreSQL 20devel `f03a0f8` and PathProbe
 
 ## Get the files
 
-The `skill/pathprobe` branch contains the complete example. Use the
-following commands for a new checkout.
+The `main` branch contains the extension, the portable skill and the
+recorded examples. For a fresh checkout, run the following commands.
 
 ```sh
-git clone --branch skill/pathprobe --single-branch https://github.com/obartunov/pathprobe.git
+git clone --branch main https://github.com/obartunov/pathprobe.git
 cd pathprobe
 ```
 
-In an existing clone, use `git fetch origin` and `git switch skill/pathprobe`
+In an existing clone, use `git fetch origin` and `git switch main`
 with a clean working tree. All the examples below use repository paths.
 
 ## Try the three recorded runs
@@ -181,7 +181,10 @@ describe the recorded states and their limits.
 
 Use a disposable server, a trusted schema and a reviewed SELECT. A local
 address alone does not establish that the database is disposable.
-For the tested V2 build, first follow the [three-patch build and function registration](../technical/boundary-v2.md).
+For the tested V2 build, follow the [build and registration instructions](../technical/boundary-v2.md).
+The recorded examples predate the optional post-dispatch patch. For
+new captures, check `coverage.post_pathlist_dispatch` and the
+[snapshot phase](reading-output.md#sources) before comparing events.
 `CREATE EXTENSION pathprobe` registers the V1 SQL functions. V2 also
 requires explicit registration in the extension schema and a superuser.
 

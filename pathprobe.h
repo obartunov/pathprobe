@@ -167,6 +167,7 @@ typedef struct PathEvent
 	 * (probe0/probe2 snapshots): "startup", "order?" or NULL.
 	 */
 	const char *kept_reason;
+	bool		pre_injection; /* snapshot before proposal injection */
 
 	/*
 	 * Path identity within this log (see pelog_path_id); 0 when the event
@@ -200,6 +201,8 @@ typedef struct PathNode
 	bool		has_children;	/* a node with a list of inputs */
 	int			nchildren;
 	int		   *child_ids;		/* in the path's own input order */
+	const char *custom_name; /* copied while the CustomPath is live */
+	bool		is_proposed_custom; /* identified by our methods, not NodeTag */
 
 	/*
 	 * Properties that do not change after a Path is built, read when the
@@ -255,6 +258,7 @@ typedef struct PathEventLog
 	PathRelidsPool relids_pool; /* interned relids, avoid per-event bms_copy */
 	bool		events_truncated;	/* max_events hit: picture incomplete */
 	uint32		coverage;		/* PP_COV_* decision points observed */
+	bool		proposal_mode; /* pre-injection and per-candidate snapshots */
 
 	/* path identity: Path pointer -> id while planning, nodes for output */
 	struct HTAB *path_map;
@@ -279,7 +283,11 @@ typedef struct PathEventLog
 #define PP_COV_REMOVED		0x80	/* add_path() removal by a path it then
 									 * rejects (core patch) */
 
+#define PP_COV_POST_PATHLIST 0x100 /* after extension hook dispatch */
+
 extern uint32 pathprobe_coverage(void);
+extern void pathprobe_snapshot_base(RelOptInfo *rel, RangeTblEntry *rte,
+									bool pre_injection);
 
 /* ----------
  * PathProbeReport - second layer

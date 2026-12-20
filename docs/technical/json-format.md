@@ -183,15 +183,17 @@ event of their own but are a child of one that has (for example a Memoize
 or Material path built inside a nested loop).
 
 ```json
-{"path_id": 12, "pathtype": "NestLoop", "rel": "{1,2}",
- "outer_path_id": 2, "inner_path_id": 9, "rows": 15}
-{"path_id": 9, "pathtype": "BitmapHeapScan", "rel": "{2}", "subpath_id": 8,
- "rows": 3, "required_outer": "{1}"}
-{"path_id": 8, "pathtype": "BitmapOr", "rel": "{2}", "child_path_ids": [6, 7]}
-{"path_id": 6, "pathtype": "IndexScan", "rel": "{2}", "rows": 2,
- "required_outer": "{1}", "index_oid": 16403, "index_name": "orders_customer_idx"}
-{"path_id": 17, "pathtype": "Append", "rel": "{1}", "child_path_ids": [1, 3],
- "rows": 40000}
+[
+  {"path_id": 12, "pathtype": "NestLoop", "rel": "{1,2}",
+   "outer_path_id": 2, "inner_path_id": 9, "rows": 15},
+  {"path_id": 9, "pathtype": "BitmapHeapScan", "rel": "{2}", "subpath_id": 8,
+   "rows": 3, "required_outer": "{1}"},
+  {"path_id": 8, "pathtype": "BitmapOr", "rel": "{2}", "child_path_ids": [6, 7]},
+  {"path_id": 6, "pathtype": "IndexScan", "rel": "{2}", "rows": 2,
+   "required_outer": "{1}", "index_oid": 16403, "index_name": "orders_customer_idx"},
+  {"path_id": 17, "pathtype": "Append", "rel": "{1}", "child_path_ids": [1, 3],
+   "rows": 40000}
+]
 ```
 
 Besides the edges, a node carries properties that do not change after the
@@ -227,12 +229,13 @@ child_path_ids                Append, MergeAppend (subpaths), BitmapAnd,
                               BitmapOr (bitmap quals): all inputs, in the
                               path's own order; SetOp, RecursiveUnion: [left,
                               right].  Always present on these types; [] for
-                              an Append with no inputs (a dummy rel)
+                              an Append with no inputs (a dummy rel).
+                              CustomScan uses custom_paths in provider order,
+                              including [] for a leaf when recorded.
 ```
 
 Each path carries at most one kind of edge.  Other paths with inputs
-(GroupingSets, ForeignScan's outer path, CustomScan's custom paths,
-MinMaxAgg) carry no child edges.
+(GroupingSets, ForeignScan's outer path, MinMaxAgg) carry no child edges.
 
 A path appears in `paths[]` only if an event or a parent path refers to it.
 Upper-rel paths (set operations, aggregation) have only ACCEPTED events, so
@@ -406,7 +409,8 @@ If any truncation flag is true, an agent should not make a green decision.
   "add_path_removed": true,
   "add_path_precheck": true,
   "join_excluded": true,
-  "index_build": false
+  "index_build": false,
+  "post_pathlist_dispatch": true
 }
 ```
 
@@ -424,10 +428,34 @@ add_path_removed                       core hooks patch with the removed hook
 add_path_precheck                      core hooks patch
 join_excluded                          pathprobe.enable_probe2
 survived_snapshot                      always
+post_pathlist_dispatch                 optional post-pathlist hooks patch
 index_build                            core hooks patch with the index path
                                        hook; pathprobe_propose* only, for
                                        hypothetical indexes
 ```
+
+## Custom providers and snapshot phases
+
+These VEX-002 fields extend the V1 JSON format. Earlier captures can
+lack all three. An absent coverage flag leaves the phase unknown.
+
+- `paths[].custom_name` and `events[].custom_name` (when the event has a
+  registered path id): `CustomPathMethods.CustomName`, not a replacement for
+  `pathtype`. A CustomPath's `child_path_ids` follows `custom_paths`, including
+  an empty array for a leaf. Unknown callback-private dependencies are not
+  inferred.
+- `coverage.post_pathlist_dispatch`: true with the optional fourth patch. In
+  ordinary observation mode, base and pair-local join snapshots are taken after
+  the respective ordinary pathlist hook chain has returned. This is **not**
+  coverage of direct pathlist mutation, partial paths, all upper-rel frontiers,
+  or final Path-to-Plan identity.
+- `events[].snapshot_phase`: `post_dispatch` for those snapshots, `local_hook`
+  without that patch, or `pre_injection` for a proposal's baseline frontier
+  captured after chaining ordinary extension hooks and before injection.
+  Proposal per-candidate survival events retain their existing accounting.
+  No snapshot implies ultimate plan selection.
+- `origin`/`src=wp` must not classify third-party CustomPaths as injected
+  candidates. The proposal's own methods and label identify its paths.
 
 ## summary[]
 

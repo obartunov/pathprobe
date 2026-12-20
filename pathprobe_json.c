@@ -165,10 +165,23 @@ render_json(PathProbeReport *report, StringInfo out, PathProbeOpts *opts,
 		json_str(out, rel_buf);
 		appendStringInfoString(out, ",\"pathtype\":");
 		json_str(out, pathtype_name(ev->pathtype));
+		if (ev->path_id > 0 && ev->path_id <= log->nnodes &&
+			log->nodes[ev->path_id - 1].custom_name)
+		{
+			appendStringInfoString(out, ",\"custom_name\":");
+			json_str(out, log->nodes[ev->path_id - 1].custom_name);
+		}
 		appendStringInfo(out, ",\"cost_startup\":%.2f", ev->cost_startup);
 		appendStringInfo(out, ",\"cost_total\":%.2f", ev->cost_total);
 		appendStringInfoString(out, ",\"kind\":");
 		json_str(out, kind_str);
+		if (ev->pre_injection)
+			appendStringInfoString(out, ",\"snapshot_phase\":\"pre_injection\"");
+		else if (ev->kind == PEK_SURVIVED &&
+				 (ev->source == PATH_SOURCE_REL_HOOK || ev->source == PATH_SOURCE_JOIN_HOOK))
+			appendStringInfo(out, ",\"snapshot_phase\":\"%s\"",
+							 (log->coverage & PP_COV_POST_PATHLIST) ?
+							 "post_dispatch" : "local_hook");
 		if (ev->path_id > 0)
 			appendStringInfo(out, ",\"path_id\":%d", ev->path_id);
 		else
@@ -279,6 +292,11 @@ render_json(PathProbeReport *report, StringInfo out, PathProbeOpts *opts,
 		appendStringInfo(out, "%s\n    {\"path_id\":%d,\"pathtype\":",
 						 i > 0 ? "," : "", n->id);
 		json_str(out, pathtype_name(n->pathtype));
+		if (n->custom_name)
+		{
+			appendStringInfoString(out, ",\"custom_name\":");
+			json_str(out, n->custom_name);
+		}
 		appendStringInfoString(out, ",\"rel\":");
 		json_str(out, rel_buf);
 		if (n->subpath_id > 0)
@@ -341,12 +359,12 @@ render_json(PathProbeReport *report, StringInfo out, PathProbeOpts *opts,
 					 "\"add_path_accepted\":%s,\"add_path_rejected\":%s,"
 					 "\"add_path_displaced\":%s,\"add_path_removed\":%s,"
 					 "\"add_path_precheck\":%s,"
-					 "\"join_excluded\":%s,\"index_build\":%s},\n",
+					 "\"join_excluded\":%s,\"index_build\":%s,\"post_pathlist_dispatch\":%s},\n",
 					 COV(PP_COV_SURVIVED), COV(PP_COV_ACCEPTED),
 					 COV(PP_COV_REJECTED), COV(PP_COV_DISPLACED),
 					 COV(PP_COV_REMOVED),
 					 COV(PP_COV_PRECHECK), COV(PP_COV_EXCLUDED),
-					 COV(PP_COV_INDEX_BUILD));
+					 COV(PP_COV_INDEX_BUILD), COV(PP_COV_POST_PATHLIST));
 #undef COV
 	appendStringInfoString(out, "  \"summary\": [\n");
 	first = true;

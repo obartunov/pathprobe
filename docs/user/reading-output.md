@@ -100,15 +100,28 @@ wp  proposed candidate (CustomScan) event
 Hypothetical index paths keep their source (`p1`, or the frontier check after
 injection) and carry a `hypo:<name>` label.
 
-The same path strategy may disappear at different sources.  That is the point of
-the tool.
+For a `CustomScan`, check `custom_name` and `src`. An external provider
+can add a real path. PathProbe tags its own proposed paths `wp`.
+The explicit inputs in `custom_paths` appear in order as `child_path_ids`.
+
+For example, if extension A adds a path after calling the previous
+hook, a `local_hook` snapshot inside that previous hook can miss it.
+Use `events[].snapshot_phase` to see when the snapshot was taken.
+
+| Phase | Observation |
+| --- | --- |
+| `local_hook` | Inside the ordinary callback chain. Load order can affect visibility. |
+| `post_dispatch` | After ordinary callbacks, with the optional fourth patch. |
+| `pre_injection` | Base paths just before PathProbe adds proposed candidates. |
+
+Older captures can omit the phase. Leave it unknown in that case.
 
 ## Base frontier vs join frontier
 
 `p0 survived` and `j2 survived` do not mean the same thing.
 
 ```text
-p0 survived  final base relation frontier snapshot
+p0 survived  base relation frontier at the recorded phase
 j2 survived  pair-local join frontier snapshot for one outer × inner pair
 ```
 

@@ -1342,6 +1342,10 @@ propose_inject_hook(PlannerInfo *root, RelOptInfo *rel,
 	if (!state)
 		return;
 
+	/* Actual pre-injection frontier, after all ordinary extension hooks.
+	 * Non-table base relations are observed too, but never injected into. */
+	pathprobe_snapshot_base(rel, rte, true);
+
 	/* Only inject into base relations */
 	if (rte->rtekind != RTE_RELATION)
 		return;
@@ -1440,8 +1444,8 @@ propose_inject_one(PlannerInfo *root, RelOptInfo *rel,
 	/*
 	 * Frontier check at injection time: if the candidate is still in
 	 * rel->pathlist after add_path competition, record a SURVIVED event so
-	 * fate does not depend on probe0 ordering (probe0 snapshots the frontier
-	 * before injection).  Later gather-stage displacement is not re-checked.
+	 * fate does not depend on probe0 ordering (the explicit pre-injection snapshot precedes
+	 * injection).  Later gather-stage displacement is not re-checked.
 	 *
 	 * Rejected paths are pfree'd inside add_path(); the membership guard is
 	 * what makes the cpath dereferences below safe (no allocation happens
@@ -1549,7 +1553,8 @@ retag_proposed_events(PathEventLog *log)
 	{
 		PathEvent  *ev = &log->events[i];
 
-		if (ev->pathtype == T_CustomScan)
+		if (ev->path_id > 0 && ev->path_id <= log->nnodes &&
+			log->nodes[ev->path_id - 1].is_proposed_custom)
 			ev->source = PATH_SOURCE_PROPOSED;
 	}
 }
@@ -1688,6 +1693,7 @@ pathprobe_propose_internal(const char *query_string,
 									 "PathProbeProposedLog",
 									 ALLOCSET_DEFAULT_SIZES);
 	log = pelog_create(log_mcxt);
+	log->proposal_mode = true;
 #ifdef HAVE_PATHPROBE_INDEX_PATH_HOOK
 	log->coverage |= PP_COV_INDEX_BUILD;
 #endif
@@ -2473,7 +2479,7 @@ render_propose_card(PathProbeReport *report, StringInfo out,
 
 	strlcpy(target_rel, "?", sizeof(target_rel));
 
-	/* Retag CustomScan events -> PATH_SOURCE_PROPOSED before fate derivation */
+	/* Retag our own proposed-path events -> PATH_SOURCE_PROPOSED before fate derivation */
 	retag_proposed_events(log);
 
 	/* Single pass: derive fate + pre-injection cheapest real path */
@@ -2483,7 +2489,7 @@ render_propose_card(PathProbeReport *report, StringInfo out,
 
 		if (!target_found && ev->relids && !bms_is_empty(ev->relids) &&
 			ev->kind == PEK_SURVIVED &&
-			ev->source == PATH_SOURCE_REL_HOOK &&
+			ev->source == PATH_SOURCE_REL_HOOK && ev->pre_injection &&
 			strcmp(ev->relname, spec->relname) == 0)
 		{
 			relids_to_str(ev->relids, target_rel, sizeof(target_rel));
@@ -2502,7 +2508,7 @@ render_propose_card(PathProbeReport *report, StringInfo out,
 				wp_rejected = true;
 		}
 		else if (ev->kind == PEK_SURVIVED &&
-				 ev->source == PATH_SOURCE_REL_HOOK &&
+				 ev->source == PATH_SOURCE_REL_HOOK && ev->pre_injection &&
 				 strcmp(ev->relname, spec->relname) == 0)
 		{
 			if (!winner_set || ev->cost_total < winner_cost)
@@ -2691,7 +2697,7 @@ propose_candidate_json(StringInfo out, PathEventLog *log,
 				n_rem++;
 		}
 		else if (ev->kind == PEK_SURVIVED &&
-				 ev->source == PATH_SOURCE_REL_HOOK &&
+				 ev->source == PATH_SOURCE_REL_HOOK && ev->pre_injection &&
 				 strcmp(ev->relname, spec->relname) == 0)
 		{
 			if (!winner_set || ev->cost_total < winner_cost)
@@ -2836,7 +2842,7 @@ pathprobe_propose_json(PG_FUNCTION_ARGS)
 					wp_rejected = true;
 			}
 			else if (ev->kind == PEK_SURVIVED &&
-					 ev->source == PATH_SOURCE_REL_HOOK &&
+					 ev->source == PATH_SOURCE_REL_HOOK && ev->pre_injection &&
 					 strcmp(ev->relname, spec->relname) == 0)
 			{
 				if (!winner_set || ev->cost_total < winner_cost)

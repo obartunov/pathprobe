@@ -1,6 +1,9 @@
 # Release / import checklist
 
-For this branch use the [V2 build procedure](docs/technical/boundary-v2.md#tested-baseline-and-build).
+Use the [build procedure for main](docs/technical/boundary-v2.md#tested-baseline-and-build).
+Run `installcheck` with and without the optional fourth patch. Check
+`coverage.post_pathlist_dispatch` in both builds and keep the GEQO
+control in a fresh backend.
 Run the [offline skill example](docs/user/pathprobe-skill.md#try-the-three-recorded-runs)
 and the two Python suites from a clean checkout before publishing the skill.
 

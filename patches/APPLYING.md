@@ -1,10 +1,21 @@
-# V2 branch note
+# Building main on PostgreSQL 20devel
 
-For the V2 prototype on `f03a0f8`, use the three-patch sequence in
-[boundary observer](../docs/technical/boundary-v2.md). The V1 instructions
-below describe the historical V1 baseline and are not sufficient for V2.
+Use the [tested build sequence](../docs/technical/boundary-v2.md#tested-baseline-and-build)
+on a clean `f03a0f8` tree. The first three patches supply the V1 hooks,
+preserve path ownership rules and add V2 boundaries. They are required
+by the extension in `main`.
 
-# Applying the pathprobe core hooks patch
+Apply [pathprobe-post-pathlist-hooks.patch](pathprobe-post-pathlist-hooks.patch)
+**after** those three patches for the VEX-002 observation points. It
+runs the new base hook after the optional `set_rel_pathlist_callback`
+boundary has closed, even when no ordinary callback is installed.
+The join hook runs after dispatch for each input pair. Rebuild the
+server and extension with matching headers. Check
+`coverage.post_pathlist_dispatch` in a V1 report.
+
+## Historical V1 build
+
+The following instructions describe the earlier V1 sources and baseline.
 
 ```text
 target:       PostgreSQL 20devel

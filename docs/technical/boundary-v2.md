@@ -31,15 +31,22 @@ cannot be answered at existing boundaries.
 
 ## Tested baseline and build
 
-The V2 branch requires PostgreSQL 20devel snapshot `f03a0f8` (the original
-lab snapshot, not today's master). Start with unmodified sources and apply
-these patches in this order; do not reapply them on an already patched tree:
+Use PostgreSQL 20devel snapshot `f03a0f8` and a clean source tree.
+The first three patches are required. The fourth adds V1 observation
+after the ordinary pathlist callbacks. To build without that capability,
+omit only the last file from the list. For an existing three-patch tree,
+apply only the fourth patch and rebuild both the server and extension.
 
 ```sh
+set -eu
 cd /path/to/postgresql
-for p in pathprobe-core-hooks.patch pathprobe-ownership-f03a0f8.patch pathprobe-boundary-f03a0f8.patch; do
-  git apply --check /path/to/pathprobe/patches/$p || exit 1
-  git apply /path/to/pathprobe/patches/$p || exit 1
+for p in pathprobe-core-hooks.patch \
+         pathprobe-ownership-f03a0f8.patch \
+         pathprobe-boundary-f03a0f8.patch \
+         pathprobe-post-pathlist-hooks.patch
+do
+  git apply --check "/path/to/pathprobe/patches/$p"
+  git apply "/path/to/pathprobe/patches/$p"
 done
 ./configure --prefix=/path/to/install
 make -j4 world-bin
@@ -52,9 +59,13 @@ make PG_CONFIG=/path/to/install/bin/pg_config install
 The ownership port preserves the upstream `9b5d4e3331753b3399e84965093109cac8f364bf`
 checks, including V1 deferred free. The boundary patch wraps six observation
 points, without replacing the planner's competition or join-search logic.
-The independent V1 GEQO fix is a parent commit of this branch. Porting the
-patch sequence to newer revisions is a separate task; it is not claimed here.
-Use the tested build dependencies and configuration from the laboratory kit.
+PathProbe leaves `join_search_hook` untouched so PostgreSQL still
+selects GEQO or standard search. The optional fourth patch runs its
+base observer outside the `set_rel_pathlist_callback` boundary and
+before gather generation. The callback boundary appears only if an
+ordinary hook runs. Its absence can change entry counts between builds.
+The V1 `snapshot_phase` field describes V1 snapshots only. The V2
+wire format and the scope of each V2 comparison stay the same.
 
 On a **dedicated test server**, start PostgreSQL using that installation,
 with `pathprobe` not in preload libraries for the GEQO regression. Run as a

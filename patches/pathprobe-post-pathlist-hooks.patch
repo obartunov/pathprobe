@@ -1,0 +1,53 @@
+--- a/src/backend/optimizer/path/allpaths.c
++++ b/src/backend/optimizer/path/allpaths.c
+@@ -87,6 +87,7 @@
+ 
+ /* Hook for plugins to get control in set_rel_pathlist() */
+ set_rel_pathlist_hook_type set_rel_pathlist_hook = NULL;
++set_rel_pathlist_hook_type pathprobe_post_rel_pathlist_hook = NULL;
+ 
+ /* Hook for plugins to replace standard_join_search() */
+ join_search_hook_type join_search_hook = NULL;
+@@ -610,6 +611,8 @@
+         if (hooks && token)
+             hooks->leave(token, rel);
+     }
++	if (pathprobe_post_rel_pathlist_hook)
++		pathprobe_post_rel_pathlist_hook(root, rel, rti, rte);
+ 
+ 	/*
+ 	 * If this is a baserel, we should normally consider gathering any partial
+--- a/src/backend/optimizer/path/joinpath.c
++++ b/src/backend/optimizer/path/joinpath.c
+@@ -29,6 +29,7 @@
+ 
+ /* Hooks for plugins to get control in add_paths_to_joinrel() */
+ set_join_pathlist_hook_type set_join_pathlist_hook = NULL;
++set_join_pathlist_hook_type pathprobe_post_join_pathlist_hook = NULL;
+ join_path_setup_hook_type join_path_setup_hook = NULL;
+ 
+ /*
+@@ -379,6 +380,9 @@
+ 	if (set_join_pathlist_hook)
+ 		set_join_pathlist_hook(root, joinrel, outerrel, innerrel,
+ 							   save_jointype, &extra);
++	if (pathprobe_post_join_pathlist_hook)
++		pathprobe_post_join_pathlist_hook(root, joinrel, outerrel, innerrel,
++									 save_jointype, &extra);
+ }
+ 
+ /*
+--- a/src/include/optimizer/paths.h
++++ b/src/include/optimizer/paths.h
+@@ -51,6 +51,11 @@
+ 											 JoinPathExtraData *extra);
+ extern PGDLLIMPORT set_join_pathlist_hook_type set_join_pathlist_hook;
+ 
++/* Observation points after the entire extension hook chain returns. */
++#define HAVE_PATHPROBE_POST_PATHLIST_HOOKS 1
++extern PGDLLIMPORT set_rel_pathlist_hook_type pathprobe_post_rel_pathlist_hook;
++extern PGDLLIMPORT set_join_pathlist_hook_type pathprobe_post_join_pathlist_hook;
++
+ /* Hook for plugins to replace standard_join_search() */
+ typedef RelOptInfo *(*join_search_hook_type) (PlannerInfo *root,
+ 											  int levels_needed,

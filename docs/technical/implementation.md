@@ -18,6 +18,7 @@ pathprobe.h            shared structs (PathEvent, PathEventLog,
 pathprobe_probe1.c     add_path/precheck lifecycle instrumentation
                        (accepted/rejected/displaced/skipped attribution)
 pathprobe_probe2.c     join-level observation
+pathprobe_boundary.c   experimental V2 boundary snapshots
 pathprobe_json.c       observation wrappers pathprobe()/pathprobe_json()
                        and the machine-readable JSON renderer
 pathprobe_propose.c    pathprobe_propose()/pathprobe_propose_json();
@@ -33,7 +34,7 @@ tools/pathprobe_report.py   deterministic post-processing (--gate/--advisor/--ag
 
 ## 2. Runtime entry points
 
-Four SQL-callable C functions:
+The extension SQL script registers four V1 functions.
 
 ```text
 pathprobe(query text)                    pathprobe_json.c  (text observation)
@@ -46,14 +47,18 @@ The observation wrappers (pathprobe() is text, pathprobe_json() is JSON) live in
 points live in `pathprobe_propose.c`.  The event-log, summary, and text
 renderer they call are in `pathprobe.c`.
 
+The V2 function `pathprobe_boundary_json(text, boolean)` requires
+[separate registration](boundary-v2.md#tested-baseline-and-build).
+
 ## 3. Hook installation
 
 `_PG_init` (pathprobe.c) installs the hooks once per backend and registers
-the GUCs.  With the core patch (`HAVE_PATHPROBE_HOOKS`) it chains the
-`add_path` / precheck hooks used by probe1; without it, only the
-stock-available hooks are installed (reduced coverage).  probe2's join-level
-hooks are always installed; the `pathprobe.enable_probe2` GUC gates their
-work inside the hook body, so toggling it at runtime is safe.
+the GUCs. It chains the `add_path` and precheck hooks. With the optional
+`HAVE_PATHPROBE_POST_PATHLIST_HOOKS` it installs base and join snapshot
+callbacks after ordinary hook dispatch. Otherwise they run inside the
+ordinary hook chain. The `pathprobe.enable_probe2` GUC gates join-level
+observation. PathProbe leaves `join_search_hook` to PostgreSQL and
+other extensions.
 
 The core patch's `pathprobe_index_path_hook` is not installed here: the
 propose entry point sets it for the duration of one probe and restores it
@@ -118,7 +123,7 @@ aggregates events per relation, bounded by `max_summary_entries` with a
 ## 5. Probe layers
 
 ```text
-probe0  set_rel_pathlist_hook: survivors visible without the core patch
+probe0  base snapshot after dispatch or within the local hook chain
 probe1  pathprobe_probe1.c: add_path frontier - PEK_REJECTED (lost to an
         existing path), PEK_ACCEPTED (entered the pathlist) followed by one
         PEK_DISPLACED per path it removed (from the dominated list the core
@@ -128,7 +133,7 @@ probe1  pathprobe_probe1.c: add_path frontier - PEK_REJECTED (lost to an
         remover_seq comes from the REJECTED event the rejected hook just
         appended); and precheck PEK_SKIPPED; each event asks
         pathprobe_path_label() for an optional label
-probe2  pathprobe_probe2.c: join-level observation (setup/pathlist/search),
+probe2  pathprobe_probe2.c: join-level observation (setup/pathlist),
         gated by pathprobe.enable_probe2
 ```
 
@@ -281,22 +286,14 @@ authorization succeeds.  Observation (`pathprobe`/`pathprobe_json`) is
 unrestricted.  See the README security model and
 [safety-and-limits.md](safety-and-limits.md).
 
-## 12. Build modes: stock vs patched PostgreSQL
+## 12. Build modes
 
-```text
-stock PostgreSQL
-  reduced observability through the extension hooks available in core
-  (probe0 survivors, join-level probe2); no add_path/precheck lifecycle
-
-patched PostgreSQL (patches/pathprobe-core-hooks.patch)
-  full add_path/precheck lifecycle observation via probe1
-  built with -DHAVE_PATHPROBE_HOOKS
-  build_index_paths() decisions for hypothetical indexes, when the server
-  headers define HAVE_PATHPROBE_INDEX_PATH_HOOK
-```
-
-`_PG_init` selects the installed hook set with `#ifdef HAVE_PATHPROBE_HOOKS`.
-See [../../patches/APPLYING.md](../../patches/APPLYING.md).
+The [patch sequence](../../patches/APPLYING.md) for `main` includes
+the V1 hooks, the ownership port and V2 boundaries. The optional
+post-pathlist hooks move the V1 snapshots after ordinary dispatch.
+A proposal takes its own base snapshot before injection in both builds.
+The experiment observer is compiled into the same shared library.
+Older V1 builds can have reduced coverage.
 
 ## Flow: pathprobe() / pathprobe_json()
 
