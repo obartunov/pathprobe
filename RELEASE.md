@@ -1,9 +1,10 @@
 # Release / import checklist
 
 Use the [build procedure for main](docs/technical/boundary-v2.md#tested-baseline-and-build).
-Run `installcheck` with and without the optional fourth patch. Check
-`coverage.post_pathlist_dispatch` in both builds and keep the GEQO
-control in a fresh backend.
+Run the [compatibility checks](tools/compat/README.md) on PostgreSQL
+18, 19 and master, including `installcheck` and a fresh GEQO backend.
+The current patch sets include `coverage.post_pathlist_dispatch`.
+Only legacy f03a0f8 has a separate optional fourth patch.
 Run the [offline skill example](docs/user/pathprobe-skill.md#try-the-three-recorded-runs)
 and the two Python suites from a clean checkout before publishing the skill.
 
@@ -23,7 +24,7 @@ Keep each capture together with its original manifest and prediction.
 build:        make PG_CONFIG=<pg_config>
 install:      make PG_CONFIG=<pg_config> install
 regression:   make PG_CONFIG=<pg_config> installcheck   (expects all slices green)
-core hooks:   see patches/APPLYING.md (target 20devel, -DHAVE_PATHPROBE_HOOKS)
+core hooks:   see patches/APPLYING.md (PG18, PG19, master, -DHAVE_PATHPROBE_HOOKS)
 ```
 
 Import history is layered and bisectable: core patch artifact,

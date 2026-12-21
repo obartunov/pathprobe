@@ -1,6 +1,7 @@
 -- excluded: a join family that add_paths_to_joinrel() does not try for an
 -- (outer, inner) pair.  Merge and hash join are not tried when their
--- pgs_mask bits are clear, except for a full join, where they are tried as
+-- switches are off (PG18) or mask bits are clear (PG19+), except for a
+-- full join, where they are tried as
 -- disabled paths where the clauses allow.  A plain nested loop is built
 -- whenever the join type allows one; a cleared PGS_NESTLOOP_PLAIN only makes
 -- it disabled (the memoize and materialize variants are not built when their
@@ -77,7 +78,17 @@ SET enable_mergejoin = off;
 SET enable_hashjoin = off;
 SELECT * FROM ex_families('SELECT * FROM ex_a a JOIN ex_b b ON a.k = b.k');
 SELECT ex_contradictions('SELECT * FROM ex_a a JOIN ex_b b ON a.k = b.k') AS contradictions;
-EXPLAIN (COSTS OFF) SELECT * FROM ex_a a JOIN ex_b b ON a.k = b.k;
+-- PG18 may insert Materialize below the disabled loop. Check the actual
+-- join decision without fixing the shape of the inner input.
+DO $$
+DECLARE p jsonb;
+BEGIN
+  EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) SELECT * FROM ex_a a JOIN ex_b b ON a.k = b.k' INTO p;
+  IF p #>> '{0,Plan,Node Type}' IS DISTINCT FROM 'Nested Loop'
+     OR p #> '{0,Plan,Disabled}' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'expected a disabled nested loop, got %', p;
+  END IF;
+END $$;
 RESET enable_nestloop;
 RESET enable_mergejoin;
 RESET enable_hashjoin;

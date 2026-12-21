@@ -39,7 +39,7 @@ typedef enum PathEventKind
 	PEK_DISPLACED,				/* existing path displaced by new winner            */
 	PEK_SURVIVED,				/* in rel->pathlist after pruning (rel hook
 								 * view)   */
-	PEK_EXCLUDED,				/* join strategy excluded by pgs_mask before
+	PEK_EXCLUDED,				/* join strategy excluded before
 								 * generation */
 	PEK_REMOVED,				/* existing path removed by a new path that
 								 * add_path() then rejected */
@@ -64,7 +64,7 @@ typedef enum PathSource
 	PATH_SOURCE_PRECHECK = 0,	/* precheck: add_path_precheck() rejected path  */
 	PATH_SOURCE_ADD_PATH,		/* probe1: add_path() hook (core patch)        */
 	PATH_SOURCE_REL_HOOK,		/* probe0: set_rel_pathlist_hook               */
-	PATH_SOURCE_JOIN_HOOK,		/* probe2: join_path_setup_hook +
+	PATH_SOURCE_JOIN_HOOK,		/* probe2: join strategy +
 								 * set_join_pathlist_hook */
 	PATH_SOURCE_PROPOSED,		/* proposed path (pathprobe_propose_json)      */
 } PathSource;
@@ -277,7 +277,7 @@ typedef struct PathEventLog
 #define PP_COV_ACCEPTED		0x04	/* add_path() acceptance (core patch) */
 #define PP_COV_DISPLACED	0x08	/* add_path() displacement (core patch) */
 #define PP_COV_PRECHECK		0x10	/* add_path_precheck() skips (core patch) */
-#define PP_COV_EXCLUDED		0x20	/* join methods excluded at join setup */
+#define PP_COV_EXCLUDED		0x20	/* join methods excluded before generation */
 #define PP_COV_INDEX_BUILD	0x40	/* build_index_paths() decision for
 									 * hypothetical indexes (propose) */
 #define PP_COV_REMOVED		0x80	/* add_path() removal by a path it then
@@ -407,6 +407,9 @@ extern void probe1_accepted_hook(RelOptInfo *rel, Path *new_path,
 extern void probe1_removed_hook(RelOptInfo *rel, Path *new_path,
 								List *removed_list);
 extern const char *decided_by_name(int decided_by);
+
+extern bool pathprobe_log_accepted;
+extern double pathprobe_min_gap;
 
 /* GUC: enable probe2 join hooks */
 __attribute__((visibility("default")))

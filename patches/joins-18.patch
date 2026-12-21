@@ -1,0 +1,238 @@
+diff --git a/src/backend/optimizer/path/joinpath.c b/src/backend/optimizer/path/joinpath.c
+index 0d616bd..e069cc5 100644
+--- a/src/backend/optimizer/path/joinpath.c
++++ b/src/backend/optimizer/path/joinpath.c
+@@ -25,18 +25,20 @@
+ #include "optimizer/paths.h"
+ #include "optimizer/placeholder.h"
+ #include "optimizer/planmain.h"
+ #include "optimizer/restrictinfo.h"
+ #include "utils/lsyscache.h"
+ #include "utils/typcache.h"
+ 
+ /* Hook for plugins to get control in add_paths_to_joinrel() */
+ set_join_pathlist_hook_type set_join_pathlist_hook = NULL;
++set_join_pathlist_hook_type pathprobe_post_join_pathlist_hook = NULL;
++pathprobe_join_excluded_hook_type pathprobe_join_excluded_hook = NULL;
+ 
+ /*
+  * Paths parameterized by a parent rel can be considered to be parameterized
+  * by any of its children, when we are performing partitionwise joins.  These
+  * macros simplify checking for such cases.  Beware multiple eval of args.
+  */
+ #define PATH_PARAM_BY_PARENT(path, rel)	\
+ 	((path)->param_info && bms_overlap(PATH_REQ_OUTER(path),	\
+ 									   (rel)->top_parent_relids))
+@@ -213,18 +215,20 @@ add_paths_to_joinrel(PlannerInfo *root,
+ 	 */
+ 	if (enable_mergejoin || jointype == JOIN_FULL)
+ 		extra.mergeclause_list = select_mergejoin_clauses(root,
+ 														  joinrel,
+ 														  outerrel,
+ 														  innerrel,
+ 														  restrictlist,
+ 														  jointype,
+ 														  &mergejoin_allowed);
++	else if (pathprobe_join_excluded_hook)
++		pathprobe_join_excluded_hook(joinrel, T_MergeJoin);
+ 
+ 	/*
+ 	 * If it's SEMI, ANTI, or inner_unique join, compute correction factors
+ 	 * for cost estimation.  These will be the same for all paths.
+ 	 */
+ 	if (jointype == JOIN_SEMI || jointype == JOIN_ANTI || extra.inner_unique)
+ 		compute_semi_anti_join_factors(root, joinrel, outerrel, innerrel,
+ 									   jointype, sjinfo, restrictlist,
+ 									   &extra.semifactors);
+@@ -341,18 +345,20 @@ add_paths_to_joinrel(PlannerInfo *root,
+ 
+ 	/*
+ 	 * 4. Consider paths where both outer and inner relations must be hashed
+ 	 * before being joined.  As above, disregard enable_hashjoin for full
+ 	 * joins, because there may be no other alternative.
+ 	 */
+ 	if (enable_hashjoin || jointype == JOIN_FULL)
+ 		hash_inner_and_outer(root, joinrel, outerrel, innerrel,
+ 							 jointype, &extra);
++	else if (pathprobe_join_excluded_hook)
++		pathprobe_join_excluded_hook(joinrel, T_HashJoin);
+ 
+ 	/*
+ 	 * 5. If inner and outer relations are foreign tables (or joins) belonging
+ 	 * to the same server and assigned to the same user to check access
+ 	 * permissions as, give the FDW a chance to push down joins.
+ 	 */
+ 	if (joinrel->fdwroutine &&
+ 		joinrel->fdwroutine->GetForeignJoinPaths)
+ 		joinrel->fdwroutine->GetForeignJoinPaths(root, joinrel,
+@@ -362,18 +368,21 @@ add_paths_to_joinrel(PlannerInfo *root,
+ 	/*
+ 	 * 6. Finally, give extensions a chance to manipulate the path list.  They
+ 	 * could add new paths (such as CustomPaths) by calling add_path(), or
+ 	 * add_partial_path() if parallel aware.  They could also delete or modify
+ 	 * paths added by the core code.
+ 	 */
+ 	if (set_join_pathlist_hook)
+ 		set_join_pathlist_hook(root, joinrel, outerrel, innerrel,
+ 							   jointype, &extra);
++	if (pathprobe_post_join_pathlist_hook)
++		pathprobe_post_join_pathlist_hook(root, joinrel, outerrel, innerrel,
++							   jointype, &extra);
+ }
+ 
+ /*
+  * We override the param_source_rels heuristic to accept nestloop paths in
+  * which the outer rel satisfies some but not all of the inner path's
+  * parameterization.  This is necessary to get good plans for star-schema
+  * scenarios, in which a parameterized path for a large table may require
+  * parameters from multiple small tables that will not get joined directly to
+  * each other.  We can handle that by stacking nestloops that have the small
+@@ -1054,18 +1063,24 @@ try_nestloop_path(PlannerInfo *root,
+ 									  extra,
+ 									  outer_path,
+ 									  inner_path,
+ 									  extra->restrictlist,
+ 									  pathkeys,
+ 									  required_outer));
+ 	}
+ 	else
+ 	{
++		if (pathprobe_path_skipped_hook)
++			pathprobe_path_skipped_hook(joinrel, T_NestLoop,
++										workspace.disabled_nodes,
++										workspace.startup_cost,
++										workspace.total_cost,
++										required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+ }
+ 
+ /*
+  * try_partial_nestloop_path
+  *	  Consider a partial nestloop join path; if it appears useful, push it into
+  *	  the joinrel's partial_pathlist via add_partial_path().
+@@ -1251,18 +1266,24 @@ try_mergejoin_path(PlannerInfo *root,
+ 									   pathkeys,
+ 									   required_outer,
+ 									   mergeclauses,
+ 									   outersortkeys,
+ 									   innersortkeys,
+ 									   outer_presorted_keys));
+ 	}
+ 	else
+ 	{
++		if (pathprobe_path_skipped_hook)
++			pathprobe_path_skipped_hook(joinrel, T_MergeJoin,
++										workspace.disabled_nodes,
++										workspace.startup_cost,
++										workspace.total_cost,
++										required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+ }
+ 
+ /*
+  * try_partial_mergejoin_path
+  *	  Consider a partial merge join path; if it appears useful, push it into
+  *	  the joinrel's pathlist via add_partial_path().
+@@ -1403,18 +1424,24 @@ try_hashjoin_path(PlannerInfo *root,
+ 									  outer_path,
+ 									  inner_path,
+ 									  false,	/* parallel_hash */
+ 									  extra->restrictlist,
+ 									  required_outer,
+ 									  hashclauses));
+ 	}
+ 	else
+ 	{
++		if (pathprobe_path_skipped_hook)
++			pathprobe_path_skipped_hook(joinrel, T_HashJoin,
++										workspace.disabled_nodes,
++										workspace.startup_cost,
++										workspace.total_cost,
++										required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+ }
+ 
+ /*
+  * try_partial_hashjoin_path
+  *	  Consider a partial hashjoin join path; if it appears useful, push it into
+  *	  the joinrel's partial_pathlist via add_partial_path().
+diff --git a/src/include/optimizer/paths.h b/src/include/optimizer/paths.h
+index 7038027..9e42596 100644
+--- a/src/include/optimizer/paths.h
++++ b/src/include/optimizer/paths.h
+@@ -42,6 +42,14 @@ typedef void (*set_join_pathlist_hook_type) (PlannerInfo *root,
+ 											 JoinPathExtraData *extra);
+ extern PGDLLIMPORT set_join_pathlist_hook_type set_join_pathlist_hook;
+ 
++/* Observation points after the entire extension hook chain returns. */
++#define HAVE_PATHPROBE_POST_PATHLIST_HOOKS 1
++extern PGDLLIMPORT set_rel_pathlist_hook_type pathprobe_post_rel_pathlist_hook;
++extern PGDLLIMPORT set_join_pathlist_hook_type pathprobe_post_join_pathlist_hook;
++/* PG18 has no join_path_setup_hook or per-pair strategy mask. */
++typedef void (*pathprobe_join_excluded_hook_type) (RelOptInfo *joinrel, NodeTag pathtype);
++extern PGDLLIMPORT pathprobe_join_excluded_hook_type pathprobe_join_excluded_hook;
++
+ /* Hook for plugins to replace standard_join_search() */
+ typedef RelOptInfo *(*join_search_hook_type) (PlannerInfo *root,
+ 											  int levels_needed,
+@@ -68,6 +76,54 @@ extern void generate_partitionwise_join_paths(PlannerInfo *root,
+  * indxpath.c
+  *	  routines to generate index paths
+  */
++
++/*
++ * pathprobe index path hook: called once for every build_index_paths() call,
++ * with the outcome of that call and the inputs of its decision.  A missing
++ * call means the index was not examined (e.g. an unproven partial index
++ * predicate), not that no path was generated.  Pointers are valid only
++ * during the call.  Defining the macro lets an extension detect the hook.
++ */
++#define HAVE_PATHPROBE_INDEX_PATH_HOOK 1
++
++typedef enum PathprobeIndexCallSite
++{
++	PATHPROBE_INDEX_CALL_PLAIN,		/* get_index_paths(), plain and bitmap */
++	PATHPROBE_INDEX_CALL_SAOP_BITMAP,	/* get_index_paths(), non-native SAOP */
++	PATHPROBE_INDEX_CALL_OR_ARM,	/* build_paths_for_OR() */
++} PathprobeIndexCallSite;
++
++typedef enum PathprobeIndexOutcome
++{
++	PATHPROBE_INDEX_GENERATED,	/* npaths > 0 */
++	PATHPROBE_INDEX_NO_USEFUL_INPUT,	/* no clause, ordering, predicate or
++										 * index-only scan */
++	PATHPROBE_INDEX_NO_LEADING_CLAUSE,	/* !amoptionalkey, no clause on the
++										 * first column */
++	PATHPROBE_INDEX_SCANTYPE_UNSUPPORTED,	/* AM lacks the requested scan
++											 * type; nothing else examined */
++} PathprobeIndexOutcome;
++
++typedef struct PathprobeIndexBuildInfo
++{
++	RelOptInfo *rel;
++	IndexOptInfo *index;
++	PathprobeIndexCallSite callsite;
++	PathprobeIndexOutcome outcome;
++	Relids		required_outer; /* NULL unless clause analysis completed */
++	bool		bitmap_only;	/* only bitmap scans were requested */
++	bool		has_index_clauses;
++	bool		forward_pathkeys_useful;
++	bool		backward_pathkeys_useful;
++	bool		useful_predicate;
++	bool		index_only_scan;
++	int			npaths;			/* IndexPaths returned; partial ones excluded */
++} PathprobeIndexBuildInfo;
++
++typedef void (*pathprobe_index_path_hook_type) (PlannerInfo *root,
++												const PathprobeIndexBuildInfo *info);
++extern PGDLLIMPORT pathprobe_index_path_hook_type pathprobe_index_path_hook;
++
+ extern void create_index_paths(PlannerInfo *root, RelOptInfo *rel);
+ extern bool relation_has_unique_index_for(PlannerInfo *root, RelOptInfo *rel,
+ 										  List *restrictlist,

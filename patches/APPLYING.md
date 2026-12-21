@@ -1,17 +1,56 @@
-# Building main on PostgreSQL 20devel
+# PostgreSQL compatibility
 
-Use the [tested build sequence](../docs/technical/boundary-v2.md#tested-baseline-and-build)
-on a clean `f03a0f8` tree. The first three patches supply the V1 hooks,
-preserve path ownership rules and add V2 boundaries. They are required
-by the extension in `main`.
+Use a separate PostgreSQL source tree and installation prefix per build.
+Both V1 and V2 require server hooks. A stock PostgreSQL installation can
+serve as a control. The offline viewer works without a database.
 
-Apply [pathprobe-post-pathlist-hooks.patch](pathprobe-post-pathlist-hooks.patch)
-**after** those three patches for the VEX-002 observation points. It
-runs the new base hook after the optional `set_rel_pathlist_callback`
-boundary has closed, even when no ordinary callback is installed.
-The join hook runs after dispatch for each input pair. Rebuild the
-server and extension with matching headers. Check
-`coverage.post_pathlist_dispatch` in a V1 report.
+| PostgreSQL branch | Tested source revision | Join adapter | Index adapter |
+| --- | --- | --- | --- |
+| REL_18_STABLE (18.7) | `800f63905a17256e1d6587955948a44d18491473` | joins-18 | index-18-19 |
+| REL_19_STABLE (19.0) | `1961cbd9cbec1498da92f0bab09a244663fd92e2` | joins-19plus | index-18-19 |
+| master (20devel) | `c9bd897066dbd77f62a9c8101e325f561697a686` | joins-19plus | index-20 |
+
+From the PathProbe root, check a clean PostgreSQL checkout, then apply.
+
+```sh
+python3 patches/apply.py /path/to/postgres
+python3 patches/apply.py /path/to/postgres --apply
+```
+
+The helper rehearses the patch set on temporary copies, checks the three
+precheck labels against their enclosing functions and runs `git apply --check`.
+Only `--apply` changes source files. It applies `hooks-common.patch` and
+both selected adapters together. The current set includes the post-pathlist
+hooks. Do not stack it with the older patch series or a locally patched tree.
+[Build both projects and register V2](../docs/technical/boundary-v2.md#tested-baseline-and-build)
+after applying the patches. Use `make clean` when switching server headers.
+
+## What changes by version
+
+PG18 has no `join_path_setup_hook`. The two branches skipping merge and
+hash join emit observations where the decision is made. PG19 and later
+use the per-pair `pgs_mask`. A disabled nested loop is still tried.
+Full joins can override the merge and hash switches. The observations
+describe the join relation, without identifying the input order.
+
+Batch scans and mark/restore changed during 20devel. The index adapter
+uses the actual `amhasgetbatch` field. PGXS checks the selected headers
+for `amhasgetbatch` and `amcanmarkpos` independently. The proposed index
+inherits the same capabilities as a physical one. The upstream ownership
+guards remain in force when freeing displaced paths after callbacks.
+The helper expects those upstream guards in the source. It can fail on
+older minor releases or a later master. Check new revisions with the
+[compatibility tests](../tools/compat/README.md).
+
+## Historical 20devel snapshot f03a0f8
+
+For reproducing that snapshot alone, use the following patches in order
+on clean `f03a0f8` instead of the current helper. The fourth was optional.
+
+1. [Core hooks](pathprobe-core-hooks.patch)
+2. [Ownership](pathprobe-ownership-f03a0f8.patch)
+3. [Boundary](pathprobe-boundary-f03a0f8.patch)
+4. [Post-dispatch](pathprobe-post-pathlist-hooks.patch)
 
 ## Historical V1 build
 

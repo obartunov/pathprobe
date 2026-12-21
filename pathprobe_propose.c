@@ -109,10 +109,6 @@
 
 static void retag_proposed_events(PathEventLog *log);
 
-
-extern bool pathprobe_log_accepted; /* GUC from pathprobe.c */
-
-
 static ProposedPathState * active_proposal = NULL;
 
 /* ----------
@@ -210,7 +206,7 @@ pathprobe_proposed_pathname(const Path *path)
 
 	if (IsA(path, CustomPath))
 	{
-		CustomPath *cpath = (CustomPath *) path;
+		const CustomPath *cpath = (const CustomPath *) path;
 
 		if (cpath->methods != &proposed_path_methods)
 			return NULL;
@@ -219,10 +215,10 @@ pathprobe_proposed_pathname(const Path *path)
 		return (const char *) linitial(cpath->custom_private);
 	}
 	if (IsA(path, IndexPath))
-		return hypo_name_for_ioi(((IndexPath *) path)->indexinfo);
+		return hypo_name_for_ioi(((const IndexPath *) path)->indexinfo);
 	if (IsA(path, BitmapHeapPath))
 	{
-		Path	   *bq = ((BitmapHeapPath *) path)->bitmapqual;
+		Path	   *bq = ((const BitmapHeapPath *) path)->bitmapqual;
 
 		if (bq && IsA(bq, IndexPath))
 			return hypo_name_for_ioi(((IndexPath *) bq)->indexinfo);
@@ -941,11 +937,18 @@ hypo_fill_am(IndexOptInfo *ioi, Oid relam)
 	ioi->amsearcharray = amroutine->amsearcharray;
 	ioi->amsearchnulls = amroutine->amsearchnulls;
 	ioi->amcanparallel = amroutine->amcanparallel;
+#ifdef PP_HAVE_AMHASGETBATCH
+	ioi->amhasgetbatch = (amroutine->amgetbatch != NULL);
+#endif
 	ioi->amhasgettuple = (amroutine->amgettuple != NULL);
 	/* heap always provides bitmap scan support */
 	ioi->amhasgetbitmap = (amroutine->amgetbitmap != NULL);
+#ifdef PP_HAVE_AMCANMARKPOS
+	ioi->amcanmarkpos = amroutine->amcanmarkpos;
+#else
 	ioi->amcanmarkpos = (amroutine->ammarkpos != NULL &&
 						 amroutine->amrestrpos != NULL);
+#endif
 	ioi->amcostestimate = amroutine->amcostestimate;
 	Assert(ioi->amcostestimate != NULL);
 

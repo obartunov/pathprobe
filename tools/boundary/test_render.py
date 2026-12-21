@@ -41,6 +41,19 @@ class BoundaryTest(unittest.TestCase):
         self.assertTrue(data['source']['meta']['control_equal'])
         self.assertEqual(build(raw_bytes([e]), 'select 1')['node_tags'], {})
 
+    def test_build_local_tags(self):
+        raw = dict(json.loads(raw_bytes([event()])), pg_version_num=180007,
+                   node_tags={'279': 'Path'}, rel_kinds={'0': 'RELOPT_BASEREL'})
+        data = build(json.dumps(raw).encode(), 'select 1', revision='f03a0f8')
+        self.assertEqual(data['node_tags'], {'279': 'Path'})
+        self.assertEqual(data['source']['meta']['pg_version_num'], 180007)
+        with self.assertRaises(ValueError):
+            build(json.dumps(raw).encode(), 'select 1', json.dumps(dict(raw, events=[], pg_version_num=190000)).encode())
+        raw['node_tags']['279'] = '<script>'
+        with self.assertRaises(ValueError):
+            build(json.dumps(raw).encode(), 'select 1')
+        self.assertEqual(build(raw_bytes([event()]), 'q', revision='unknown')['node_tags'], {})
+
     def test_invalid(self):
         e = event()
         for bad in [[], [dict(e, id=2)], [dict(e, operation='unknown')], [{k: v for k, v in e.items() if k != 'candidate'}]]:

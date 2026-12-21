@@ -39,12 +39,6 @@
 #include "utils/memutils.h"
 #include "pathprobe.h"
 
-/* GUCs (registered by pathprobe main _PG_init, shared via extern) */
-extern bool pathprobe_log_accepted;
-extern double pathprobe_min_gap;
-
-
-
 /*
  * The last path the rejected hook saw, with the id and seq of its REJECTED
  * event (0 if none was recorded).  add_path() calls the removed hook right
@@ -561,7 +555,7 @@ probe_skipped_hook(RelOptInfo *joinrel, NodeTag join_pathtype,
 	 * GUC (enable_nestloop=off etc) - disabled_nodes == 0: cost lower bound
 	 * dominated existing path
 	 *
-	 * disabled_nodes is set by initial_cost_*() from pgs_mask vs enable_mask.
+	 * disabled_nodes is set by initial_cost_*() from the planner settings.
 	 * It is non-zero whenever a disabled plan node is in the path.
 	 */
 	ev.skip_reason = (disabled_nodes > 0) ? SKIP_DISABLED : SKIP_DOMINATED_EARLY;

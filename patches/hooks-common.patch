@@ -1,0 +1,468 @@
+diff --git a/src/backend/optimizer/path/allpaths.c b/src/backend/optimizer/path/allpaths.c
+index dab387c..4ea2373 100644
+--- a/src/backend/optimizer/path/allpaths.c
++++ b/src/backend/optimizer/path/allpaths.c
+@@ -87,6 +87,7 @@ int			min_parallel_index_scan_size;
+ 
+ /* Hook for plugins to get control in set_rel_pathlist() */
+ set_rel_pathlist_hook_type set_rel_pathlist_hook = NULL;
++set_rel_pathlist_hook_type pathprobe_post_rel_pathlist_hook = NULL;
+ 
+ /* Hook for plugins to replace standard_join_search() */
+ join_search_hook_type join_search_hook = NULL;
+@@ -516,9 +517,24 @@ set_rel_size(PlannerInfo *root, RelOptInfo *rel,
+  * set_rel_pathlist
+  *	  Build access paths for a base relation
+  */
++static void set_rel_pathlist_impl(PlannerInfo *root, RelOptInfo *rel,
++				 Index rti, RangeTblEntry *rte);
++
+ static void
+ set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
+ 				 Index rti, RangeTblEntry *rte)
++{
++	const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++	void *token = hooks ? hooks->enter("set_rel_pathlist", rel, NULL) : NULL;
++
++	set_rel_pathlist_impl(root, rel, rti, rte);
++	if (hooks && token)
++		hooks->leave(token, rel);
++}
++
++static void
++set_rel_pathlist_impl(PlannerInfo *root, RelOptInfo *rel,
++				 Index rti, RangeTblEntry *rte)
+ {
+ 	if (IS_DUMMY_REL(rel))
+ 	{
+@@ -587,7 +603,16 @@ set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
+ 	 * delete or modify paths added by the core code.
+ 	 */
+ 	if (set_rel_pathlist_hook)
++	{
++		const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++		void *token = hooks ? hooks->enter("set_rel_pathlist_callback", rel, NULL) : NULL;
++
+ 		(*set_rel_pathlist_hook) (root, rel, rti, rte);
++		if (hooks && token)
++			hooks->leave(token, rel);
++	}
++	if (pathprobe_post_rel_pathlist_hook)
++		pathprobe_post_rel_pathlist_hook(root, rel, rti, rte);
+ 
+ 	/*
+ 	 * If this is a baserel, we should normally consider gathering any partial
+diff --git a/src/backend/optimizer/plan/planner.c b/src/backend/optimizer/plan/planner.c
+index 568a1b2..20ebb2a 100644
+--- a/src/backend/optimizer/plan/planner.c
++++ b/src/backend/optimizer/plan/planner.c
+@@ -6942,9 +6942,24 @@ get_cheapest_fractional_path(RelOptInfo *rel, double tuple_fraction)
+  * split_pathtarget_at_srfs().  We assume the existing Paths emit the first
+  * target in targets.
+  */
++static void adjust_paths_for_srfs_impl(PlannerInfo *root, RelOptInfo *rel,
++					  List *targets, List *targets_contain_srfs);
++
+ static void
+ adjust_paths_for_srfs(PlannerInfo *root, RelOptInfo *rel,
+ 					  List *targets, List *targets_contain_srfs)
++{
++	const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++	void *token = hooks ? hooks->enter("adjust_paths_for_srfs", rel, NULL) : NULL;
++
++	adjust_paths_for_srfs_impl(root, rel, targets, targets_contain_srfs);
++	if (hooks && token)
++		hooks->leave(token, rel);
++}
++
++static void
++adjust_paths_for_srfs_impl(PlannerInfo *root, RelOptInfo *rel,
++					  List *targets, List *targets_contain_srfs)
+ {
+ 	ListCell   *lc;
+ 
+diff --git a/src/backend/optimizer/plan/subselect.c b/src/backend/optimizer/plan/subselect.c
+index 61f90b0..c883a70 100644
+--- a/src/backend/optimizer/plan/subselect.c
++++ b/src/backend/optimizer/plan/subselect.c
+@@ -2511,8 +2511,21 @@ SS_identify_outer_params(PlannerInfo *root)
+  * select.  However, Paths that would generate such initPlans are expected
+  * to have included their cost and parallel-safety effects already.
+  */
++static void SS_charge_for_initplans_impl(PlannerInfo *root, RelOptInfo *final_rel);
++
+ void
+ SS_charge_for_initplans(PlannerInfo *root, RelOptInfo *final_rel)
++{
++	const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++	void *token = hooks ? hooks->enter("SS_charge_for_initplans", final_rel, NULL) : NULL;
++
++	SS_charge_for_initplans_impl(root, final_rel);
++	if (hooks && token)
++		hooks->leave(token, final_rel);
++}
++
++static void
++SS_charge_for_initplans_impl(PlannerInfo *root, RelOptInfo *final_rel)
+ {
+ 	Cost		initplan_cost;
+ 	bool		unsafe_initplans;
+diff --git a/src/backend/optimizer/util/pathnode.c b/src/backend/optimizer/util/pathnode.c
+index 5f28174..18ee969 100644
+--- a/src/backend/optimizer/util/pathnode.c
++++ b/src/backend/optimizer/util/pathnode.c
+@@ -55,6 +55,14 @@ static bool pathlist_is_reparameterizable_by_child(List *pathlist,
+ 												   RelOptInfo *child_rel);
+ 
+ 
++/* These observation hooks are inactive until a module installs them. */
++pathprobe_path_rejected_hook_type pathprobe_path_rejected_hook = NULL;
++pathprobe_path_accepted_hook_type pathprobe_path_accepted_hook = NULL;
++pathprobe_path_removed_hook_type pathprobe_path_removed_hook = NULL;
++pathprobe_path_skipped_hook_type pathprobe_path_skipped_hook = NULL;
++const PathprobeBoundaryHooks *pathprobe_boundary_hooks = NULL;
++
++
+ /*****************************************************************************
+  *		MISC. PATH UTILITIES
+  *****************************************************************************/
+@@ -465,11 +473,26 @@ set_cheapest(RelOptInfo *parent_rel)
+  *
+  * Returns nothing, but modifies parent_rel->pathlist.
+  */
++static void add_path_impl(RelOptInfo *parent_rel, Path *new_path);
++
+ void
+ add_path(RelOptInfo *parent_rel, Path *new_path)
++{
++	const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++	void *token = hooks ? hooks->enter("add_path", parent_rel, new_path) : NULL;
++
++	add_path_impl(parent_rel, new_path);
++	if (hooks && token)
++		hooks->leave(token, parent_rel);
++}
++
++static void
++add_path_impl(RelOptInfo *parent_rel, Path *new_path)
+ {
+ 	bool		accept_new = true;	/* unless we find a superior old path */
+ 	int			insert_at = 0;	/* where to insert new item */
++	List	   *dominated_paths = NIL;	/* paths new_path displaces, for hook */
++	Path	   *dominated_by = NULL;	/* old path that rejects new_path */
+ 	List	   *new_path_pathkeys;
+ 	ListCell   *p1;
+ 
+@@ -633,8 +656,9 @@ add_path(RelOptInfo *parent_rel, Path *new_path)
+ 		{
+ 			parent_rel->pathlist = foreach_delete_current(parent_rel->pathlist,
+ 														  p1);
+-			/* Delete the old path, if it's safe; see header comment */
+-			if (!IsA(old_path, IndexPath) &&
++			if (pathprobe_path_accepted_hook || pathprobe_path_removed_hook)
++				dominated_paths = lappend(dominated_paths, old_path);
++			else if (!IsA(old_path, IndexPath) &&
+ 				old_path->parent == parent_rel)
+ 				pfree(old_path);
+ 		}
+@@ -656,22 +680,53 @@ add_path(RelOptInfo *parent_rel, Path *new_path)
+ 		 * new_path cannot dominate any other elements of the pathlist.
+ 		 */
+ 		if (!accept_new)
++		{
++			dominated_by = old_path;
+ 			break;
++		}
+ 	}
+ 
+ 	if (accept_new)
+ 	{
++		/* new_path survived — call accepted hook with displaced list */
++		if (pathprobe_path_accepted_hook)
++			pathprobe_path_accepted_hook(parent_rel, new_path, dominated_paths);
+ 		/* Accept the new path: insert it at proper place in pathlist */
+ 		parent_rel->pathlist =
+ 			list_insert_nth(parent_rel->pathlist, insert_at, new_path);
+ 	}
+ 	else
+ 	{
++		/*
++		 * new_path was rejected: dominated_by is the first old path, in
++		 * pathlist order, that dominates it.
++		 */
++		if (pathprobe_path_rejected_hook)
++			pathprobe_path_rejected_hook(parent_rel, new_path, dominated_by);
++
++		/*
++		 * The loop may have removed old paths before it found dominated_by.
++		 * Only recyclable paths owned by this rel are freed below.
++		 */
++		if (pathprobe_path_removed_hook && dominated_paths != NIL)
++			pathprobe_path_removed_hook(parent_rel, new_path, dominated_paths);
+ 		/* Reject and recycle the new path, if it's safe */
+ 		if (!IsA(new_path, IndexPath) &&
+ 			new_path->parent == parent_rel)
+ 			pfree(new_path);
+ 	}
++
++	/*
++	 * Free the old paths the loop removed but kept for the hooks.  This is
++	 * needed on the reject path too: the loop may remove old paths before it
++	 * finds one that dominates new_path.
++	 */
++	foreach_ptr(Path, dpath, dominated_paths)
++	{
++		if (!IsA(dpath, IndexPath) && dpath->parent == parent_rel)
++			pfree(dpath);
++	}
++	list_free(dominated_paths);
+ }
+ 
+ /*
+@@ -808,8 +863,21 @@ add_path_precheck(RelOptInfo *parent_rel, int disabled_nodes,
+  *	  Gather while add_partial_path will reject its underlying partial path,
+  *	  so that if we pfree the partial path we'll have a broken Gather path.
+  */
++static void add_partial_path_impl(RelOptInfo *parent_rel, Path *new_path);
++
+ void
+ add_partial_path(RelOptInfo *parent_rel, Path *new_path)
++{
++	const PathprobeBoundaryHooks *hooks = pathprobe_boundary_hooks;
++	void *token = hooks ? hooks->enter("add_partial_path", parent_rel, new_path) : NULL;
++
++	add_partial_path_impl(parent_rel, new_path);
++	if (hooks && token)
++		hooks->leave(token, parent_rel);
++}
++
++static void
++add_partial_path_impl(RelOptInfo *parent_rel, Path *new_path)
+ {
+ 	bool		accept_new = true;	/* unless we find a superior old path */
+ 	int			insert_at = 0;	/* where to insert new item */
+diff --git a/src/include/optimizer/pathnode.h b/src/include/optimizer/pathnode.h
+index e74a95d..b23e280 100644
+--- a/src/include/optimizer/pathnode.h
++++ b/src/include/optimizer/pathnode.h
+@@ -49,4 +49,65 @@
+ 
++/*
++ * pathprobe add_path competition hooks.
++ * Declared here so pathprobe.so can reference them as extern.
++ *
++ * pathprobe_path_rejected_hook: called when new_path is dominated.
++ *   new_path may be freed after return; snapshot all needed fields.
++ *   dominated_by is the old path in rel->pathlist that dominates new_path
++ *   (the one add_path() stopped at); it stays in the pathlist.
++ *
++ * pathprobe_path_accepted_hook: called when new_path survives.
++ *   dominated_list: paths displaced by new_path (may be NIL).
++ *
++ * pathprobe_path_removed_hook: called after the rejected hook when new_path
++ *   had removed old paths from the pathlist before an old path was found to
++ *   dominate it.  removed_list is never NIL. Only non-index paths
++ *   owned by this relation may be freed after the hook returns.
++ */
++typedef void (*pathprobe_path_rejected_hook_type)(RelOptInfo *rel,
++												  Path *new_path,
++												  Path *dominated_by);
++typedef void (*pathprobe_path_accepted_hook_type)(RelOptInfo *rel,
++												  Path *new_path,
++												  List *dominated_list);
++
++extern PGDLLIMPORT pathprobe_path_rejected_hook_type pathprobe_path_rejected_hook;
++typedef void (*pathprobe_path_removed_hook_type)(RelOptInfo *rel,
++												 Path *new_path,
++												 List *removed_list);
++extern PGDLLIMPORT pathprobe_path_accepted_hook_type pathprobe_path_accepted_hook;
++extern PGDLLIMPORT pathprobe_path_removed_hook_type pathprobe_path_removed_hook;
++
++/* dominated_by is the actual dominating path, not a proxy */
++#define HAVE_PATHPROBE_REJECTED_DOMINATOR 1
++
++/* pathprobe_path_removed_hook exists */
++#define HAVE_PATHPROBE_REMOVED_HOOK 1
++
++/*
++ * Called when add_path_precheck() rejects a join path before construction.
++ * The join path was never constructed (neverborn path event).
++ * Defined in pathnode.c, called from joinpath.c.  required_outer is
++ * freed right after the call; a hook must copy it to keep it.
++ */
++typedef void (*pathprobe_path_skipped_hook_type)(RelOptInfo *joinrel,
++												 NodeTag     join_pathtype,
++												 int         disabled_nodes,
++												 Cost        startup_cost,
++												 Cost        total_cost,
++												 Relids      required_outer);
++
++extern PGDLLIMPORT pathprobe_path_skipped_hook_type pathprobe_path_skipped_hook;
++
++
++/* Optional read-only observation of complete operation boundaries. */
++typedef struct PathprobeBoundaryHooks
++{
++	void *(*enter)(const char *operation, RelOptInfo *rel, Path *candidate);
++	void (*leave)(void *token, RelOptInfo *rel);
++} PathprobeBoundaryHooks;
++extern PGDLLIMPORT const PathprobeBoundaryHooks *pathprobe_boundary_hooks;
++
+ /*
+  * prototypes for pathnode.c
+  */
+diff --git a/src/backend/optimizer/path/indxpath.c b/src/backend/optimizer/path/indxpath.c
+--- a/src/backend/optimizer/path/indxpath.c
++++ b/src/backend/optimizer/path/indxpath.c
+@@ -49,6 +49,8 @@ typedef enum
+ 	ST_ANYSCAN,					/* either is okay */
+ } ScanTypeControl;
+ 
++pathprobe_index_path_hook_type pathprobe_index_path_hook = NULL;
++
+ /* Data structure for collecting qual clauses that match an index */
+ typedef struct
+ {
+@@ -107,7 +109,8 @@ static List *build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 							   IndexOptInfo *index, IndexClauseSet *clauses,
+ 							   bool useful_predicate,
+ 							   ScanTypeControl scantype,
+-							   bool *skip_nonnative_saop);
++							   bool *skip_nonnative_saop,
++							   PathprobeIndexCallSite callsite);
+ static List *build_paths_for_OR(PlannerInfo *root, RelOptInfo *rel,
+ 								List *clauses, List *other_clauses);
+ static List *generate_bitmap_or_paths(PlannerInfo *root, RelOptInfo *rel,
+@@ -728,7 +731,8 @@ get_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 								   index, clauses,
+ 								   index->predOK,
+ 								   ST_ANYSCAN,
+-								   &skip_nonnative_saop);
++								   &skip_nonnative_saop,
++								   PATHPROBE_INDEX_CALL_PLAIN);
+ 
+ 	/*
+ 	 * Submit all the ones that can form plain IndexScan plans to add_path. (A
+@@ -766,11 +770,29 @@ get_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 									   index, clauses,
+ 									   false,
+ 									   ST_BITMAPSCAN,
+-									   NULL);
++									   NULL,
++									   PATHPROBE_INDEX_CALL_SAOP_BITMAP);
+ 		*bitindexpaths = list_concat(*bitindexpaths, indexpaths);
+ 	}
+ }
+ 
++/*
++ * Report one build_index_paths() decision to pathprobe and pass its result
++ * through.
++ */
++static List *
++pathprobe_index_build_done(PlannerInfo *root, PathprobeIndexBuildInfo *info,
++						   PathprobeIndexOutcome outcome, List *result)
++{
++	if (pathprobe_index_path_hook)
++	{
++		info->outcome = outcome;
++		info->npaths = list_length(result);
++		pathprobe_index_path_hook(root, info);
++	}
++	return result;
++}
++
+ /*
+  * build_index_paths
+  *	  Given an index and a set of index clauses for it, construct zero
+@@ -804,13 +826,15 @@ get_index_paths(PlannerInfo *root, RelOptInfo *rel,
+  * 'useful_predicate' indicates whether the index has a useful predicate
+  * 'scantype' indicates whether we need plain or bitmap scan support
+  * 'skip_nonnative_saop' indicates whether to accept SAOP if index AM doesn't
++ * 'callsite' tells pathprobe which caller this is
+  */
+ static List *
+ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 				  IndexOptInfo *index, IndexClauseSet *clauses,
+ 				  bool useful_predicate,
+ 				  ScanTypeControl scantype,
+-				  bool *skip_nonnative_saop)
++				  bool *skip_nonnative_saop,
++				  PathprobeIndexCallSite callsite)
+ {
+ 	List	   *result = NIL;
+ 	IndexPath  *ipath;
+@@ -825,9 +849,16 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 	bool		index_is_ordered;
+ 	bool		index_only_scan;
+ 	int			indexcol;
++	PathprobeIndexBuildInfo ppinfo = {0};
+ 
+ 	Assert(skip_nonnative_saop != NULL || scantype == ST_BITMAPSCAN);
+ 
++	ppinfo.rel = rel;
++	ppinfo.index = index;
++	ppinfo.callsite = callsite;
++	ppinfo.bitmap_only = (scantype == ST_BITMAPSCAN);
++	ppinfo.useful_predicate = useful_predicate;
++
+ 	/*
+ 	 * Check that index supports the desired scan type(s)
+ 	 */
+@@ -898,11 +933,15 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 		 * clauses.)
+ 		 */
+ 		if (index_clauses == NIL && !index->amoptionalkey)
+-			return NIL;
++			return pathprobe_index_build_done(root, &ppinfo,
++											  PATHPROBE_INDEX_NO_LEADING_CLAUSE,
++											  NIL);
+ 	}
+ 
+ 	/* We do not want the index's rel itself listed in outer_relids */
+ 	outer_relids = bms_del_member(outer_relids, rel->relid);
++	ppinfo.required_outer = outer_relids;
++	ppinfo.has_index_clauses = (index_clauses != NIL);
+ 
+ 	/* Compute loop_count for cost estimation purposes */
+ 	loop_count = get_loop_count(root, rel->relid, outer_relids);
+@@ -956,6 +995,10 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 	index_only_scan = (scantype != ST_BITMAPSCAN &&
+ 					   check_index_only(rel, index));
+ 
++	/* step 5 reuses useful_pathkeys, so record the forward answer now */
++	ppinfo.forward_pathkeys_useful = (useful_pathkeys != NIL);
++	ppinfo.index_only_scan = index_only_scan;
++
+ 	/*
+ 	 * 4. Generate an indexscan path if there are relevant restriction clauses
+ 	 * in the current clauses, OR the index ordering is potentially useful for
+@@ -1016,6 +1059,7 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 											  BackwardScanDirection);
+ 		useful_pathkeys = truncate_useless_pathkeys(root, rel,
+ 													index_pathkeys);
++		ppinfo.backward_pathkeys_useful = (useful_pathkeys != NIL);
+ 		if (useful_pathkeys != NIL)
+ 		{
+ 			ipath = create_index_path(root, index,
+@@ -1058,7 +1102,10 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 		}
+ 	}
+ 
+-	return result;
++	return pathprobe_index_build_done(root, &ppinfo,
++									  result != NIL ? PATHPROBE_INDEX_GENERATED :
++									  PATHPROBE_INDEX_NO_USEFUL_INPUT,
++									  result);
+ }
+ 
+ /*
+@@ -1164,7 +1211,8 @@ build_paths_for_OR(PlannerInfo *root, RelOptInfo *rel,
+ 									   index, &clauseset,
+ 									   useful_predicate,
+ 									   ST_BITMAPSCAN,
+-									   NULL);
++									   NULL,
++									   PATHPROBE_INDEX_CALL_OR_ARM);
+ 		result = list_concat(result, indexpaths);
+ 	}
+ 

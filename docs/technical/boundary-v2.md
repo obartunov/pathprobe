@@ -31,36 +31,28 @@ cannot be answered at existing boundaries.
 
 ## Tested baseline and build
 
-Use PostgreSQL 20devel snapshot `f03a0f8` and a clean source tree.
-The first three patches are required. The fourth adds V1 observation
-after the ordinary pathlist callbacks. To build without that capability,
-omit only the last file from the list. For an existing three-patch tree,
-apply only the fourth patch and rebuild both the server and extension.
+Start from a clean PostgreSQL 18, 19 or master checkout. Check the
+[tested commits and adapter selection](../../patches/APPLYING.md).
+Use a separate prefix and build directory for each server version.
+Run these commands from the PathProbe root.
 
 ```sh
 set -eu
-cd /path/to/postgresql
-for p in pathprobe-core-hooks.patch \
-         pathprobe-ownership-f03a0f8.patch \
-         pathprobe-boundary-f03a0f8.patch \
-         pathprobe-post-pathlist-hooks.patch
-do
-  git apply --check "/path/to/pathprobe/patches/$p"
-  git apply "/path/to/pathprobe/patches/$p"
-done
-./configure --prefix=/path/to/install
-make -j4 world-bin
-make install-world-bin
-cd /path/to/pathprobe
-make PG_CONFIG=/path/to/install/bin/pg_config
-make PG_CONFIG=/path/to/install/bin/pg_config install
+src=/path/to/postgres
+prefix=/path/to/install
+python3 patches/apply.py "$src" --apply
+(cd "$src" && ./configure --prefix="$prefix" --enable-cassert && make -j4 && make install)
+export PATH="$prefix/bin:$PATH"
+make PG_CONFIG="$prefix/bin/pg_config" clean
+make PG_CONFIG="$prefix/bin/pg_config" -j4
+make PG_CONFIG="$prefix/bin/pg_config" install
 ```
 
 The ownership port preserves the upstream `9b5d4e3331753b3399e84965093109cac8f364bf`
 checks, including V1 deferred free. The boundary patch wraps six observation
 points, without replacing the planner's competition or join-search logic.
 PathProbe leaves `join_search_hook` untouched so PostgreSQL still
-selects GEQO or standard search. The optional fourth patch runs its
+selects GEQO or standard search. The current patch set runs its
 base observer outside the `set_rel_pathlist_callback` boundary and
 before gather generation. The callback boundary appears only if an
 ordinary hook runs. Its absence can change entry counts between builds.
@@ -72,8 +64,9 @@ with `pathprobe` not in preload libraries for the GEQO regression. Run as a
 superuser of the disposable test server:
 
 ```sh
-make PG_CONFIG=/path/to/install/bin/pg_config installcheck
+make PG_CONFIG="$prefix/bin/pg_config" installcheck
 python3 tools/boundary/test_render.py -v
+psql -X -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pathprobe'
 psql -X -v ON_ERROR_STOP=1 --single-transaction -f tools/boundary/install.sql
 ```
 
@@ -96,7 +89,7 @@ psql -X -qAt -v ON_ERROR_STOP=1 -v query="$(cat query.sql)" <<'SQL' > raw.json
 SELECT pathprobe_boundary_json(:'query', true);
 SQL
 python3 tools/boundary/render.py raw.json --sql-file query.sql \
-  --revision f03a0f8 --output viewer.html --json-output boundary.json
+  --output viewer.html --json-output boundary.json
 ```
 
 Open the HTML locally. It contains the captured observations and checked
@@ -104,8 +97,12 @@ ordered diffs, with no database or network connection. For a controlled
 comparison, collect a second raw JSON with `capture=false`, under the same
 settings and query, and pass `--control control.json`; the renderer checks
 exact equality of serialized planned statements. That does not prove
-semantic equivalence under all conditions. Without `--revision f03a0f8`,
-node/relation tags display numerically, rather than guessing a mapping.
+semantic equivalence under all conditions. New raw captures include `pg_version_num`,
+`node_tags` for the observed tags and `rel_kinds` from the build. The
+renderer uses these names even when a caller supplies a revision. It
+rejects differing version numbers between capture and control. Only
+legacy captures without dictionaries need `--revision f03a0f8` for the
+archived mapping. Other unmapped tags stay numeric.
 The SQL and revision are supplied by the caller; the raw capture does not
 authenticate them. The viewer does not fabricate settings or control results.
 Trace files may contain sensitive schema, expressions, plans or other SQL
@@ -146,6 +143,6 @@ snapshots and offline diffs can dominate planning time. The 10,000-event and
 64-MiB byte caps are diagnostic caps, **not** a strict backend memory budget;
 temporary buffers and final plan serialization can exceed the byte cap.
 Cancellation/recovery was tested with a diagnostic callback, not a guarantee
-of prompt interrupts inside every serializer. No production release, current
-master/stable build, exhaustive coverage, arbitrary extension safety, or
+of prompt interrupts inside every serializer. No production release,
+exhaustive coverage, arbitrary extension safety, or
 independent human review is claimed. Use V2 on targeted queries in the lab.

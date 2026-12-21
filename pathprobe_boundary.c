@@ -18,10 +18,24 @@
 #define BOUNDARY_MAX_EVENTS 10000
 #define BOUNDARY_MAX_BYTES (64 * 1024 * 1024)
 
+/* NodeTag values can change even within a development branch. */
+static const char *const tag_names[] = {
+#include "pathprobe_tags.h"
+};
+
+#define REL_KIND(k) [k] = #k
+static const char *const kind_names[] = {
+    REL_KIND(RELOPT_BASEREL), REL_KIND(RELOPT_JOINREL),
+    REL_KIND(RELOPT_OTHER_MEMBER_REL), REL_KIND(RELOPT_OTHER_JOINREL),
+    REL_KIND(RELOPT_UPPER_REL), REL_KIND(RELOPT_OTHER_UPPER_REL)
+};
+#undef REL_KIND
+
 typedef struct BoundaryCapture
 {
     MemoryContext context;
     StringInfoData events;
+    bool seen[lengthof(tag_names)];
     int entered;
     int completed;
     Size pending_bytes;
@@ -34,6 +48,33 @@ typedef struct BoundaryRecord
 } BoundaryRecord;
 
 static BoundaryCapture *active_capture = NULL;
+
+static int
+observed_tag(NodeTag tag)
+{
+    if ((unsigned int) tag < lengthof(tag_names))
+        active_capture->seen[tag] = true;
+    return (int) tag;
+}
+
+static void
+append_names(StringInfo out, const char *const *names, const bool *seen, int count)
+{
+    bool first = true;
+
+    appendStringInfoChar(out, '{');
+    for (int i = 0; i < count; ++i)
+    {
+        if (!names[i] || (seen && !seen[i]))
+            continue;
+        if (!first)
+            appendStringInfoChar(out, ',');
+        appendStringInfo(out, "\"%d\":", i);
+        escape_json(out, names[i]);
+        first = false;
+    }
+    appendStringInfoChar(out, '}');
+}
 
 static void
 number(StringInfo out, double x)
@@ -66,7 +107,7 @@ expr(StringInfo out, const Node *node)
 {
     if (node == NULL)
         ereport(ERROR, (errmsg("pathprobe boundary: null expression")));
-    appendStringInfo(out, "{\"tag\":%d", (int) nodeTag(node));
+    appendStringInfo(out, "{\"tag\":%d", observed_tag(nodeTag(node)));
     if (IsA(node, Var))
     {
         const Var *v = (const Var *) node;
@@ -148,7 +189,7 @@ path(StringInfo out, const Path *p)
     const ParamPathInfo *pi = p->param_info;
     if (t == NULL || !IsA(t, PathTarget))
         ereport(ERROR, (errmsg("pathprobe boundary: invalid target")));
-    appendStringInfo(out, "{\"tag\":%d,\"pathtype\":%d,\"parent\":", (int)nodeTag(p), (int)p->pathtype);
+    appendStringInfo(out, "{\"tag\":%d,\"pathtype\":%d,\"parent\":", observed_tag(nodeTag(p)), observed_tag(p->pathtype));
     relation(out,p->parent);
     appendStringInfoString(out, ",\"rows\":"); number(out,p->rows);
     appendStringInfo(out, ",\"disabled_nodes\":%d,\"startup\":",p->disabled_nodes); number(out,p->startup_cost);
@@ -321,6 +362,10 @@ pathprobe_boundary_json(PG_FUNCTION_ARGS)
         initStringInfo(&out);
         appendStringInfoString(&out,"{\"schema\":\"pathprobe.boundary.raw/0.1\",\"projection\":\"Boundary-001\",\"plan\":");
         escape_json(&out,plan);
+        appendStringInfo(&out,",\"pg_version_num\":%d,\"node_tags\":",PG_VERSION_NUM);
+        append_names(&out, tag_names, c->seen, lengthof(tag_names));
+        appendStringInfoString(&out,",\"rel_kinds\":");
+        append_names(&out, kind_names, NULL, lengthof(kind_names));
         appendStringInfoString(&out,",\"events\":[");
         appendBinaryStringInfo(&out,c->events.data,c->events.len);
         appendStringInfoString(&out,"]}");

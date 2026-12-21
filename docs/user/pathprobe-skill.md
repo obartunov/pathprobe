@@ -181,7 +181,7 @@ describe the recorded states and their limits.
 
 Use a disposable server, a trusted schema and a reviewed SELECT. A local
 address alone does not establish that the database is disposable.
-For the tested V2 build, follow the [build and registration instructions](../technical/boundary-v2.md).
+For PG18, PG19 and master, follow the [build and registration instructions](../technical/boundary-v2.md).
 The recorded examples predate the optional post-dispatch patch. For
 new captures, check `coverage.post_pathlist_dispatch` and the
 [snapshot phase](reading-output.md#sources) before comparing events.
@@ -206,13 +206,15 @@ psql -X -w -v ON_ERROR_STOP=1 -h "$LAB_HOST" -p "$LAB_PORT" \
 python3 -B scripts/capture.py --reviewed-lab \
   --lab-host "$LAB_HOST" --port "$LAB_PORT" \
   --user "$LAB_USER" --database "$LAB_DATABASE" \
-  --sql-file examples/join.sql --full --v2 --revision f03a0f8 \
+  --sql-file examples/join.sql --full --v2 \
   --prediction 'A merge join using the orders index will be displaced.' \
   --out "$out/base"
 python3 -B scripts/study.py "$out/base" --index ex1_orders_customer_idx
 ```
 
-For V1 alone omit `--v2` and use the revision of your own build.
+For V1 alone omit `--v2`. Supply `--revision` with the PostgreSQL
+commit when known. New V2 traces carry their own tag names. Use
+`--revision f03a0f8` only for that historical build.
 Omit `--full` where the role cannot set restricted logging parameters.
 To test a change, add `--vary enable_hashjoin=off`. To test named btrees,
 use `--hypo examples/indexes.json` with `--sql-file examples/hypo.sql`.

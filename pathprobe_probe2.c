@@ -9,7 +9,8 @@
  *
  * Two hooks implemented here:
  *
- * probe2_join_setup_hook  (join_path_setup_hook)
+ * PG18 observes the two skipped branches in add_paths_to_joinrel().
+ * PG19+ uses probe2_join_setup_hook (join_path_setup_hook).
  *   Fires at start of add_paths_to_joinrel() for each (outer, inner) pair.
  *   Records the join families that this pair's pgs_mask keeps
  *   add_paths_to_joinrel() from trying at all: merge and hash join, except
@@ -42,77 +43,65 @@
 #include "pathprobe.h"
 
 /* saved previous hooks */
+#if PG_VERSION_NUM < 190000
+static pathprobe_join_excluded_hook_type prev_join_excluded_hook = NULL;
+#else
 static join_path_setup_hook_type prev_join_path_setup_hook = NULL;
+#endif
 static set_join_pathlist_hook_type prev_set_join_pathlist_hook = NULL;
 
-/* forward declarations */
-void		probe2_join_setup_hook(PlannerInfo *root, RelOptInfo *joinrel,
-								   RelOptInfo *outerrel, RelOptInfo *innerrel,
-								   JoinType jointype, JoinPathExtraData *extra);
 void		probe2_join_pathlist_hook(PlannerInfo *root, RelOptInfo *joinrel,
 									  RelOptInfo *outerrel, RelOptInfo *innerrel,
 									  JoinType jointype, JoinPathExtraData *extra);
 
 
-/* -------------------------------------------------------------------------
- * probe2_join_setup_hook
- *
- * join_path_setup_hook: fires before any path generation for this pair.
- * Records PEK_EXCLUDED events for the join families that
- * add_paths_to_joinrel() will not try for this pair.
- * -------------------------------------------------------------------------
- */
-void
-probe2_join_setup_hook(PlannerInfo *root, RelOptInfo *joinrel,
-					   RelOptInfo *outerrel, RelOptInfo *innerrel,
-					   JoinType jointype, JoinPathExtraData *extra)
+/* A disabled nested loop is still generated. FULL joins can override
+ * the merge/hash switches, so neither family is excluded in that case. */
+static void
+record_excluded(RelOptInfo *joinrel, NodeTag pathtype)
 {
 	PathEvent	ev;
-	uint64		mask;
-
-	/* chain first */
-	if (prev_join_path_setup_hook)
-		prev_join_path_setup_hook(root, joinrel, outerrel, innerrel,
-								  jointype, extra);
 
 	if (!pathprobe_enable_probe2 || pathprobe_active_log == NULL)
 		return;
 
-	mask = extra->pgs_mask;
-
-	/*
-	 * One EXCLUDED event per join family that is not tried for this pair.
-	 * Merge and hash join are skipped when all their bits are clear, unless
-	 * the join is a full join: then they may be the only way to implement it
-	 * and are tried as disabled paths, where the clauses allow.  A plain
-	 * nested loop is tried whenever the join type allows one; a cleared
-	 * PGS_NESTLOOP_PLAIN only marks it disabled (initial_cost_nestloop).
-	 * The memoize and materialize variants are not built when their bits
-	 * are clear, but the family as a whole is never excluded.
-	 */
-
-#define EMIT_EXCLUDED(join_pathtype, pgs_bits)                              \
-    if ((mask & (pgs_bits)) == 0)                                           \
-    {                                                                       \
-        memset(&ev, 0, sizeof(ev));                                         \
-        ev.relids           = bms_copy(joinrel->relids);                    \
-        ev.relid            = InvalidOid;                                   \
-        ev.pathtype         = (join_pathtype);                              \
-        ev.kind             = PEK_EXCLUDED;                                 \
-        ev.origin           = PATH_ORIGIN_REAL;                             \
-        ev.source           = PATH_SOURCE_JOIN_HOOK;                        \
-        ev.is_parameterized = false;                                        \
-        pelog_append(pathprobe_active_log, &ev);                            \
-    }
-
-	if (jointype != JOIN_FULL)
-	{
-		EMIT_EXCLUDED(T_MergeJoin, PGS_MERGEJOIN_ANY)
-		EMIT_EXCLUDED(T_HashJoin, PGS_HASHJOIN)
-	}
-
-#undef EMIT_EXCLUDED
+	memset(&ev, 0, sizeof(ev));
+	ev.relids = bms_copy(joinrel->relids);
+	ev.relid = InvalidOid;
+	ev.pathtype = pathtype;
+	ev.kind = PEK_EXCLUDED;
+	ev.origin = PATH_ORIGIN_REAL;
+	ev.source = PATH_SOURCE_JOIN_HOOK;
+	pelog_append(pathprobe_active_log, &ev);
 }
+
+#if PG_VERSION_NUM < 190000
+static void
+probe2_join_excluded_hook(RelOptInfo *joinrel, NodeTag pathtype)
+{
+	if (prev_join_excluded_hook)
+		prev_join_excluded_hook(joinrel, pathtype);
+	record_excluded(joinrel, pathtype);
+}
+#else
+static void
+probe2_join_setup_hook(PlannerInfo *root, RelOptInfo *joinrel,
+					   RelOptInfo *outerrel, RelOptInfo *innerrel,
+					   JoinType jointype, JoinPathExtraData *extra)
+{
+	/* A preceding hook may change the strategy mask for this pair. */
+	if (prev_join_path_setup_hook)
+		prev_join_path_setup_hook(root, joinrel, outerrel, innerrel,
+								  jointype, extra);
+
+	if (jointype == JOIN_FULL)
+		return;
+	if ((extra->pgs_mask & PGS_MERGEJOIN_ANY) == 0)
+		record_excluded(joinrel, T_MergeJoin);
+	if ((extra->pgs_mask & PGS_HASHJOIN) == 0)
+		record_excluded(joinrel, T_HashJoin);
+}
+#endif
 
 /* -------------------------------------------------------------------------
  * probe2_join_pathlist_hook
@@ -207,8 +196,13 @@ probe2_join_pathlist_hook(PlannerInfo *root, RelOptInfo *joinrel,
 void
 probe2_init(void)
 {
+#if PG_VERSION_NUM < 190000
+	prev_join_excluded_hook = pathprobe_join_excluded_hook;
+	pathprobe_join_excluded_hook = probe2_join_excluded_hook;
+#else
 	prev_join_path_setup_hook = join_path_setup_hook;
 	join_path_setup_hook = probe2_join_setup_hook;
+#endif
 #ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
 	prev_set_join_pathlist_hook = pathprobe_post_join_pathlist_hook;
 	pathprobe_post_join_pathlist_hook = probe2_join_pathlist_hook;
@@ -222,7 +216,11 @@ probe2_init(void)
 void
 probe2_fini(void)
 {
+#if PG_VERSION_NUM < 190000
+	pathprobe_join_excluded_hook = prev_join_excluded_hook;
+#else
 	join_path_setup_hook = prev_join_path_setup_hook;
+#endif
 #ifdef HAVE_PATHPROBE_POST_PATHLIST_HOOKS
 	pathprobe_post_join_pathlist_hook = prev_set_join_pathlist_hook;
 #else

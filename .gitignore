@@ -24,3 +24,6 @@ __pycache__/
 pathprobe-model-*.sql
 pathprobe-model-*.json
 pathprobe-model-*.tap
+
+# Derived from the selected PostgreSQL headers
+/pathprobe_tags.h

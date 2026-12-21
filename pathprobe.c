@@ -1109,7 +1109,7 @@ render_text(PathProbeReport *report, StringInfo out, PathProbeOpts *opts)
 		{
 			case PEK_EXCLUDED:
 				kind_str = "EXCLUDED";
-				break;			/* pgs_mask: never generated */
+				break;			/* join strategy never generated */
 			case PEK_SKIPPED:
 				kind_str = "SKIPPED";
 				break;			/* precheck: never built */

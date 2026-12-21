@@ -1,0 +1,21 @@
+diff --git a/src/backend/optimizer/path/indxpath.c b/src/backend/optimizer/path/indxpath.c
+--- a/src/backend/optimizer/path/indxpath.c
++++ b/src/backend/optimizer/path/indxpath.c
+@@ -835,11 +866,15 @@ build_index_paths(PlannerInfo *root, RelOptInfo *rel,
+ 	{
+ 		case ST_INDEXSCAN:
+ 			if (!index->amhasgettuple)
+-				return NIL;
++				return pathprobe_index_build_done(root, &ppinfo,
++												  PATHPROBE_INDEX_SCANTYPE_UNSUPPORTED,
++												  NIL);
+ 			break;
+ 		case ST_BITMAPSCAN:
+ 			if (!index->amhasgetbitmap)
+-				return NIL;
++				return pathprobe_index_build_done(root, &ppinfo,
++												  PATHPROBE_INDEX_SCANTYPE_UNSUPPORTED,
++												  NIL);
+ 			break;
+ 		case ST_ANYSCAN:
+ 			/* either or both are OK */

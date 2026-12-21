@@ -120,9 +120,12 @@ checked and fixed: [advisor audit](docs/technical/advisor-audit.md).
 
 ## Current status
 
-The V1 lifecycle diagnostics use extension SQL level 1.1 and JSON format
-1.1. The experimental V2 observer on `main` targets PostgreSQL
-20devel snapshot `f03a0f8`. The skill can read saved traces from both.
+V1 (SQL and JSON 1.1) and experimental V2 build from the same source
+on **PostgreSQL 18, 19 and master (20devel)**. Both need a patched
+PostgreSQL server and a matching PGXS build. The [compatibility table](patches/APPLYING.md)
+pins the tested revisions. For a clean PostgreSQL checkout, run
+`python3 patches/apply.py /path/to/postgres` to check the selected
+patches and add `--apply` to install them in the source tree.
 
 ## Experimental V2: boundary observation
 
@@ -136,7 +139,7 @@ and tested scope. This branch is for experiments on a dedicated test server.
 ## Install
 
 To analyze existing traces, use the [offline skill](docs/user/pathprobe-skill.md).
-To build the extension from `main`, follow the
+To build the extension, follow the
 [patch sequence](docs/technical/boundary-v2.md#tested-baseline-and-build)
 on a dedicated lab server. This checkout builds the V2 observer into
 the same library. After installing it, register the V1 functions in
@@ -156,11 +159,11 @@ See [overhead](docs/technical/overhead.md).
 
 ## Core hooks patch and coverage
 
-The [V1 core hooks patch](patches/pathprobe-core-hooks.patch) supplies
-hooks for `add_path()`, the join precheck and `build_index_paths()`.
-The build on `main` also requires the ownership and boundary patches.
-An optional fourth patch captures the path lists after other extensions
-have finished their callbacks. See the [patch instructions](patches/APPLYING.md).
+The [current patch set](patches/APPLYING.md) covers path competition,
+join prechecks, index decisions, boundary snapshots and post-dispatch
+observation. PG18 reports skipped merge and hash families directly at
+the planner branches. PG19+ reads the per-pair strategy mask after
+previous setup hooks run. Event order can therefore differ across versions.
 
 Read the V1 `coverage` object before interpreting missing events.
 It records the decision points instrumented in this run. Check for
@@ -175,9 +178,9 @@ add_path_removed                       core patch with the removal hook
 add_path_precheck                      core patch
 index_build                            core patch with the index path hook;
                                        propose functions, hypothetical indexes
-survived_snapshot                      available in both builds
+survived_snapshot                      available on all three branches
 join_excluded                          pathprobe.enable_probe2
-post_pathlist_dispatch                 optional fourth patch
+post_pathlist_dispatch                 included in the current patch set
 ```
 
 ### Paths supplied by other extensions
@@ -187,10 +190,10 @@ to identify the provider and follow `child_path_ids` to its inputs.
 PathProbe uses its own proposal methods and label to identify its
 injected candidates.
 
-Check `snapshot_phase` on the survival event. With the optional
-[post-dispatch patch](patches/pathprobe-post-pathlist-hooks.patch),
+Check `snapshot_phase` on the survival event. With the current
+[post-dispatch hooks](patches/APPLYING.md),
 ordinary snapshots follow the base or join pathlist callbacks. Without
-it, a callback that runs later can still change the list. A join snapshot
+them, a callback that runs later can still change the list. A join snapshot
 covers one pair of inputs. PostgreSQL retains control of join search,
 including the choice of GEQO. See [reading output](docs/user/reading-output.md#sources).
 

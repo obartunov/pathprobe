@@ -61,7 +61,7 @@ def arguments(argv=None):
     v2.add_argument('--export', type=Path, help='new normalized JSON from raw input')
     v2.add_argument('--sql-file', type=Path, help='caller-provided SQL for raw input')
     v2.add_argument('--control', type=Path, help='raw capture=false JSON')
-    v2.add_argument('--revision', choices=['f03a0f8'], help='tag map for a known PostgreSQL build')
+    v2.add_argument('--revision', help='caller-supplied revision (f03a0f8 enables legacy tag names)')
     args = p.parse_args(argv)
     if args.limit < 1:
         p.error('--limit must be positive')

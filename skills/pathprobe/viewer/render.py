@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from diff import diff
@@ -43,6 +44,22 @@ def validate_events(events):
                 require(isinstance(e[side][key], list), 'ordered collection expected')
 
 
+def tag_maps(raw, revision):
+    if 'node_tags' in raw or 'rel_kinds' in raw:
+        maps = {}
+        for key in ('node_tags', 'rel_kinds'):
+            names = raw.get(key)
+            require(isinstance(names, dict) and
+                    all(re.fullmatch(r'[0-9]+', k) and isinstance(v, str) and
+                        re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', v)
+                        for k, v in names.items()), 'invalid ' + key)
+            maps[key] = names
+        return maps
+    if revision == 'f03a0f8':
+        return json.loads((ROOT / 'tags-f03a0f8.json').read_text())
+    return {'node_tags': {}, 'rel_kinds': {}}
+
+
 def build(content, sql, control=None, revision=None):
     raw = load_raw(content)
     validate_events(raw['events'])
@@ -50,10 +67,11 @@ def build(content, sql, control=None, revision=None):
     checked_control = None
     if control is not None:
         other = load_raw(control)
+        require(raw.get('pg_version_num') == other.get('pg_version_num'), 'different PostgreSQL versions')
         require(not other['events'], 'control must have capture=false')
         require(raw['plan'] == other['plan'], 'capture/control planned statements differ')
         checked_control = other['plan']
-    tags = json.loads((ROOT / 'tags-f03a0f8.json').read_text()) if revision == 'f03a0f8' else {'node_tags': {}, 'rel_kinds': {}}
+    tags = tag_maps(raw, revision)
     transitions = []
     for i, event in enumerate(raw['events'], 1):
         delta = {}
@@ -65,7 +83,8 @@ def build(content, sql, control=None, revision=None):
     return {'schema': 'pathprobe.boundary/0.1',
             'source': {'revision': revision or 'not supplied',
                        'raw_sha256': hashlib.sha256(content).hexdigest(),
-                       'meta': {'revision_source': 'caller supplied' if revision else 'unknown',
+                       'meta': {'pg_version_num': raw.get('pg_version_num'),
+                                'revision_source': 'caller supplied' if revision else 'unknown',
                                 'sql_source': 'caller supplied; not authenticated by raw capture',
                                 'control_equal': True if control is not None else None}},
             'projection': {'name': raw['projection'], 'limitations': ['Projected values only; no physical Path identity, decision provenance or intermediate history']},
@@ -86,7 +105,7 @@ def main():
     p.add_argument('raw', type=Path)
     p.add_argument('--sql-file', type=Path, required=True, help='SQL supplied by caller, not in raw API output')
     p.add_argument('--control', type=Path, help='raw capture=false JSON from the same query/settings')
-    p.add_argument('--revision', choices=['f03a0f8'], help='enable tag names for the tested source revision')
+    p.add_argument('--revision', help='source revision for provenance (f03a0f8 enables legacy tag names)')
     p.add_argument('--output', type=Path, required=True, help='self-contained output HTML')
     p.add_argument('--json-output', type=Path, help='optional normalized JSON with verified diffs')
     a = p.parse_args()

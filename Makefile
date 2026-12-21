@@ -7,10 +7,28 @@ PG_CONFIG   ?= pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 PG_CPPFLAGS += -DHAVE_PATHPROBE_HOOKS
 
+# Index AM APIs changed during 20devel. Probe the selected server headers
+# independently so that earlier development snapshots still build.
+pp_server_headers := $(shell $(PG_CONFIG) --includedir-server)
+ifneq (,$(shell grep -w amhasgetbatch "$(pp_server_headers)/nodes/pathnodes.h"))
+PG_CPPFLAGS += -DPP_HAVE_AMHASGETBATCH
+endif
+ifneq (,$(shell grep -w amcanmarkpos "$(pp_server_headers)/access/amapi.h"))
+PG_CPPFLAGS += -DPP_HAVE_AMCANMARKPOS
+endif
+
 # Rebuild objects when a header they include changes: PGXS dependency
 # tracking (.deps/*.Po), on even if the server was configured without
 # --enable-depend.  override, since Makefile.global assigns autodepend
 # after this; ?= keeps "make autodepend=no" working.
 override autodepend ?= yes
 
+EXTRA_CLEAN += pathprobe_tags.h pathprobe_tags.h.tmp
 include $(PGXS)
+
+# Use the compiler's enum values, including on development snapshots.
+pathprobe_boundary.o pathprobe_boundary.bc: pathprobe_tags.h
+pathprobe_tags.h: $(pp_server_headers)/nodes/nodetags.h Makefile
+	sed -n 's/^[[:space:]]*T_\([A-Za-z0-9_]*\)[[:space:]]*=.*/[T_\1] = "\1",/p' $< > $@.tmp
+	grep -q '^\[T_Path\]' $@.tmp
+	mv $@.tmp $@
