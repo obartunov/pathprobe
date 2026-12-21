@@ -1,0 +1,48 @@
+{
+  "version": "1.1",
+  "query": "SELECT s.oid, t.oid\nFROM pg_catalog.pg_class s\nLEFT JOIN (\n    WITH c AS (SELECT oid FROM pg_catalog.pg_type)\n    SELECT * FROM c\n) t ON t.oid = s.reltype",
+  "rels": {"1":"s"},
+  "events": [
+    {"seq":1,"src":"p1","rel":"{2}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":21.41,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":2,"src":"p1","rel":"{2}","pathtype":"IndexOnlyScan","cost_startup":0.28,"cost_total":21.89,"kind":"rejected","path_id":2,"dominator_path_id":1,"dominator_pathtype":"SeqScan","dominator_seq":1,"origin":"real","decided_by":"cost"},
+    {"seq":3,"src":"p1","rel":"{2}","pathtype":"BitmapHeapScan","cost_startup":15.64,"cost_total":37.05,"kind":"rejected","path_id":3,"dominator_path_id":1,"dominator_pathtype":"SeqScan","dominator_seq":1,"origin":"real","decided_by":"cost"},
+    {"seq":4,"src":"p0","rel":"{2}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":21.41,"kind":"survived","snapshot_phase":"post_dispatch","path_id":1,"origin":"real"},
+    {"seq":5,"src":"p1","rel":"?","pathtype":"SeqScan","cost_startup":0.00,"cost_total":21.41,"kind":"accepted","path_id":1,"origin":"real"},
+    {"seq":6,"src":"p1","rel":"{2}","pathtype":"SubqueryScan","cost_startup":0.00,"cost_total":21.41,"kind":"accepted","path_id":4,"origin":"real"},
+    {"seq":7,"src":"p1","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":19.24,"kind":"accepted","path_id":5,"origin":"real"},
+    {"seq":8,"src":"p0","rel":"{1}","pathtype":"SeqScan","cost_startup":0.00,"cost_total":19.24,"kind":"survived","snapshot_phase":"post_dispatch","path_id":5,"origin":"real"},
+    {"seq":9,"src":"p0","rel":"{2}","pathtype":"SubqueryScan","cost_startup":0.00,"cost_total":21.41,"kind":"survived","snapshot_phase":"post_dispatch","path_id":4,"origin":"real"},
+    {"seq":10,"src":"p1","rel":"{1,2,3}","pathtype":"MergeJoin","cost_startup":89.04,"cost_total":98.60,"kind":"accepted","path_id":6,"origin":"real"},
+    {"seq":11,"src":"pc","rel":"{1,2,3}","pathtype":"NestLoop","cost_startup":0.00,"cost_total":9097.08,"kind":"skipped","path_id":null,"origin":"real","skip_reason":"dominated_early"},
+    {"seq":12,"src":"pc","rel":"{1,2,3}","pathtype":"NestLoop","cost_startup":0.00,"cost_total":721.71,"kind":"skipped","path_id":null,"origin":"real","skip_reason":"dominated_early"},
+    {"seq":13,"src":"p1","rel":"{1,2,3}","pathtype":"HashJoin","cost_startup":29.42,"cost_total":54.49,"kind":"accepted","path_id":7,"origin":"real","gap_cost":44.11},
+    {"seq":14,"src":"p1","rel":"{1,2,3}","pathtype":"MergeJoin","cost_startup":89.04,"cost_total":98.60,"kind":"displaced","path_id":6,"displacer_path_id":7,"displacer_seq":13,"other_pathtype":"HashJoin","origin":"real","gap_cost":44.11,"decided_by":"cost"},
+    {"seq":15,"src":"j2","rel":"{1,2,3}","pathtype":"HashJoin","cost_startup":29.42,"cost_total":54.49,"kind":"survived","snapshot_phase":"post_dispatch","path_id":7,"origin":"real"},
+    {"seq":16,"src":"pc","rel":"{1,2,3}","pathtype":"MergeJoin","cost_startup":89.04,"cost_total":91.70,"kind":"skipped","path_id":null,"origin":"real","skip_reason":"dominated_early"},
+    {"seq":17,"src":"p1","rel":"{1,2,3}","pathtype":"HashJoin","cost_startup":24.54,"cost_total":214.45,"kind":"rejected","path_id":8,"dominator_path_id":7,"dominator_pathtype":"HashJoin","dominator_seq":13,"origin":"real","decided_by":"cost"},
+    {"seq":18,"src":"j2","rel":"{1,2,3}","pathtype":"HashJoin","cost_startup":29.42,"cost_total":54.49,"kind":"survived","snapshot_phase":"post_dispatch","path_id":7,"origin":"real"},
+    {"seq":19,"src":"p1","rel":"?","pathtype":"HashJoin","cost_startup":29.42,"cost_total":54.49,"kind":"accepted","path_id":7,"origin":"real"}
+  ],
+  "paths": [
+    {"path_id":1,"pathtype":"SeqScan","rel":"{2}","rows":641},
+    {"path_id":2,"pathtype":"IndexOnlyScan","rel":"{2}","rows":641,"index_oid":2703,"index_name":"pg_type_oid_index"},
+    {"path_id":3,"pathtype":"BitmapHeapScan","rel":"{2}","subpath_id":2,"rows":641,"index_oid":2703,"index_name":"pg_type_oid_index"},
+    {"path_id":4,"pathtype":"SubqueryScan","rel":"{2}","subpath_id":1,"rows":641},
+    {"path_id":5,"pathtype":"SeqScan","rel":"{1}","rows":424},
+    {"path_id":6,"pathtype":"MergeJoin","rel":"{1,2,3}","outer_path_id":5,"inner_path_id":4,"rows":424},
+    {"path_id":7,"pathtype":"HashJoin","rel":"{1,2,3}","outer_path_id":5,"inner_path_id":4,"rows":424},
+    {"path_id":8,"pathtype":"HashJoin","rel":"{1,2,3}","outer_path_id":4,"inner_path_id":5,"rows":424}
+  ],
+  "limits": {"events_truncated":false,"summary_truncated":false,"max_events":10000,"max_summary_entries":128},
+  "coverage": {"survived_snapshot":true,"add_path_accepted":true,"add_path_rejected":true,"add_path_displaced":true,"add_path_removed":true,"add_path_precheck":true,"join_excluded":true,"index_build":false,"post_pathlist_dispatch":true},
+  "summary": [
+    {"rel":"{2}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":21.41},
+    {"rel":"{2}","strategy":"IndexOnlyScan","excluded":0,"skipped":0,"rejected":1,"accepted":0,"survived":0},
+    {"rel":"{2}","strategy":"BitmapHeapScan","excluded":0,"skipped":0,"rejected":1,"accepted":0,"survived":0},
+    {"rel":"{2}","strategy":"SubqueryScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":21.41},
+    {"rel":"{1}","strategy":"SeqScan","excluded":0,"skipped":0,"rejected":0,"accepted":1,"survived":1,"best_cost":19.24},
+    {"rel":"{1,2,3}","strategy":"MergeJoin","excluded":0,"skipped":1,"rejected":0,"accepted":1,"survived":0},
+    {"rel":"{1,2,3}","strategy":"NestLoop","excluded":0,"skipped":2,"rejected":0,"accepted":0,"survived":0},
+    {"rel":"{1,2,3}","strategy":"HashJoin","excluded":0,"skipped":0,"rejected":1,"accepted":1,"survived":2,"best_cost":54.49}
+  ]
+}

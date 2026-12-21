@@ -1,0 +1,64 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Merge Join",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Join Type": "Right",
+      "Startup Cost": 38.02,
+      "Total Cost": 67.60,
+      "Plan Rows": 424,
+      "Plan Width": 8,
+      "Disabled": false,
+      "Inner Unique": false,
+      "Merge Cond": "(pg_type.oid = s.reltype)",
+      "Plans": [
+        {
+          "Node Type": "Index Only Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "pg_type_oid_index",
+          "Relation Name": "pg_type",
+          "Alias": "pg_type",
+          "Startup Cost": 0.28,
+          "Total Cost": 21.89,
+          "Plan Rows": 641,
+          "Plan Width": 4,
+          "Disabled": false
+        },
+        {
+          "Node Type": "Sort",
+          "Parent Relationship": "Inner",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 37.74,
+          "Total Cost": 38.80,
+          "Plan Rows": 424,
+          "Plan Width": 8,
+          "Disabled": false,
+          "Sort Key": ["s.reltype"],
+          "Plans": [
+            {
+              "Node Type": "Seq Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Relation Name": "pg_class",
+              "Alias": "s",
+              "Startup Cost": 0.00,
+              "Total Cost": 19.24,
+              "Plan Rows": 424,
+              "Plan Width": 8,
+              "Disabled": false
+            }
+          ]
+        }
+      ]
+    },
+    "Settings": {
+      "enable_hashjoin": "off"
+    }
+  }
+]

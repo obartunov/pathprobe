@@ -28,7 +28,7 @@ def plan_summary(file):
     while stack:
         node, loc = stack.pop()
         check(isinstance(node['Node Type'], str), 'invalid plan node')
-        nodes.append({'at': loc, **{k: node[k] for k in ('Node Type', 'Relation Name', 'Alias',
+        nodes.append({'at': loc, **{k: node[k] for k in ('Node Type', 'Join Type', 'Inner Unique', 'Relation Name', 'Alias',
                       'Index Name', 'Parent Relationship', 'Plan Rows', 'Startup Cost', 'Total Cost') if k in node}})
         for i, sub in reversed(list(enumerate(node.get('Plans', [])))):
             stack.append((sub, f'{loc}.Plans[{i}]'))

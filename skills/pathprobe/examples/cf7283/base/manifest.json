@@ -1,0 +1,12 @@
+{
+  "files": {
+    "query.sql": "17d94c710d02d2cd329e68f590dc7dd6aee4727b397aadc1e1d37d6e25ba46ef",
+    "prediction.json": "edb526587bfe60e671eb39088d1741d062742137e65c433b2ab14611b73a8dc2",
+    "plan.json": "e544b8903361ba249e7c6f31da239b9d13abb25d69ef318673cf8047d1c52bbc",
+    "v1.json": "97fdcfb209c8e2ff19a7c8d921d68f527cb1d632accc1cca49f64457ca030af1",
+    "context.json": "f9e3bffc3ee66ae70337c99ed74207ca9b8b477451ce678dd0e013c731822412",
+    "brief.txt": "ee5cebc2aaf56cd61543e0cc7e0459d4920a9be7bc2738ef6552fbfb0e2e367f",
+    "control-plan.json": "5ec1e83960042394d2a160fd6d1ec880152019ed788c530bf352345cdfb10d12"
+  },
+  "scope": "V1 capture with separately recorded text EXPLAIN (COSTS OFF) and a JSON control from the corresponding build without PathProbe hooks."
+}

@@ -1,5 +1,10 @@
 # Examples: why pathprobe, if PostgreSQL has EXPLAIN
 
+Start with [CF 7283 v3](../../skills/pathprobe/examples/cf7283/README.md).
+The same short EXPLAIN hid a new index-backed nested loop. Replay four
+catalog observations with `python3 -B skills/pathprobe/scripts/cf7283.py`
+from the repository root. The nine SQL examples below are independent.
+
 ```text
 EXPLAIN    the plan that survived
 pathprobe  what the planner considered on the way: excluded, skipped,

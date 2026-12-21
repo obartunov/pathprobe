@@ -1,0 +1,6 @@
+Merge Right Join
+  Merge Cond: (pg_type.oid = s.reltype)
+  ->  Index Only Scan using pg_type_oid_index on pg_type
+  ->  Sort
+        Sort Key: s.reltype
+        ->  Seq Scan on pg_class s

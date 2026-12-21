@@ -1,0 +1,5 @@
+Nested Loop Left Join
+  ->  Index Scan using pg_class_relname_nsp_index on pg_class s
+        Index Cond: (relname = 'pg_class'::name)
+  ->  Index Only Scan using pg_type_oid_index on pg_type
+        Index Cond: (oid = s.reltype)

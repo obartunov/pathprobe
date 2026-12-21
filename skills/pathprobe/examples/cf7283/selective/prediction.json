@@ -1,0 +1,11 @@
+{
+  "prediction": "Reproduction: filtering pg_class by relname should make a parameterized Nested Loop win.",
+  "query_sha256": "7c6d824c3568a5e2ba3016fdeb71145ce5231d2792466be082ce8e5bdd3f7fe4",
+  "requested_switch": null,
+  "source_revision_supplied": "e5a37b50aef1ca40d7fa1f8de180887cabb46945",
+  "request_full": true,
+  "request_v2": false,
+  "max_events": 10000,
+  "specification": null,
+  "recorded_before_unix": 1797844392.4303782
+}

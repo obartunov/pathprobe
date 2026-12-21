@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from common import parse, read
 from evidence import arguments, run
 from lifecycle import analyze
+from cf7283 import replay, verify_pair
 from study import study, verify, delta, present
 from capture import simple_sql, specification
 from boundary import render, validate_export
@@ -212,6 +213,40 @@ class Boundaries(unittest.TestCase):
         for value in ('{"x":0,"x":1}', '[NaN]', '1e9999', '-Infinity'):
             with self.assertRaises(ValueError):
                 parse(value)
+
+
+class CatalogPatch(unittest.TestCase):
+    def test_equal_brief_different_search(self):
+        base, v3, off, selective = replay()
+        self.assertEqual(base['brief'], v3['brief'])
+        self.assertTrue(v3['vs_first']['same_sql'])
+        self.assertFalse(v3['vs_first']['same_plan_outline'])
+        self.assertEqual(off['vs_first']['settings_changes'], {'enable_hashjoin': ['on', 'off']})
+        self.assertFalse(selective['vs_first']['same_sql'])
+        self.assertEqual(selective['vs_first']['settings_changes'], {})
+        self.assertEqual([r['event_count'] for r in (base, v3, off, selective)], [19, 22, 22, 25])
+
+    def test_wrong_competitor(self):
+        base, v3, *_ = replay()
+        for seq, key in [(13, 'dominator_path_id'), (16, 'displacer_path_id')]:
+            wrong = copy.deepcopy(v3)
+            wrong['ledger'][seq-1][key] = 1
+            with self.assertRaisesRegex(ValueError, 'unexpected event'):
+                verify_pair(base, wrong)
+
+    def test_wrong_control(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)/'cf7283'
+            shutil.copytree(E/'cf7283', d)
+            shutil.copyfile(d/'base/control-plan.json', d/'v3/control-plan.json')
+            with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                replay(d)
+
+    def test_incomplete_brief(self):
+        base, v3, *_ = replay()
+        v3['brief'] = v3['brief'].rstrip()
+        with self.assertRaisesRegex(ValueError, 'short EXPLAIN differs'):
+            verify_pair(base, v3)
 
 
 class Study(unittest.TestCase):

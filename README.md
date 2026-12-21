@@ -1,18 +1,67 @@
 # pathprobe: path-level planner observability
 
-`pathprobe` is a diagnostic extension for the PostgreSQL planner.
+PathProbe records which paths PostgreSQL considered, which it rejected
+and which were displaced by a later candidate. It can also inject
+hypothetical indexes and follow their paths through the same competition.
 
-```text
-EXPLAIN shows the winning plan.
-pathprobe shows the planner path lifecycle.
+## Same EXPLAIN, different planning history
+
+**Did the optimizer patch change anything?** Try this query on the system
+catalogs before and after [CF 7283 v3](https://commitfest.postgresql.org/patch/7283/),
+which allows subquery pull-up past inlineable CTEs. No test tables are needed.
+
+```sql
+EXPLAIN (COSTS OFF)
+SELECT s.oid, t.oid
+FROM pg_catalog.pg_class s
+LEFT JOIN (
+    WITH c AS (SELECT oid FROM pg_catalog.pg_type)
+    SELECT * FROM c
+) t ON t.oid = s.reltype;
 ```
 
-`EXPLAIN` prints the plan that survived.  `pathprobe` records what happened
-on the way, while the planner was still comparing paths: which strategies
-were excluded, which paths were skipped before they were built, rejected by
-`add_path()`, accepted and later displaced, or survived.  It also lets you
-inject proposed paths and hypothetical indexes into that real competition and
-reports what happened to them.
+On the two recorded PostgreSQL 20devel builds the output matched byte for byte.
+
+```text
+Hash Left Join
+  Hash Cond: (s.reltype = pg_type.oid)
+  ->  Seq Scan on pg_class s
+  ->  Hash
+        ->  Seq Scan on pg_type
+```
+
+**The index-backed nested loop lost before the winning hash join even
+entered the competition.** Here is what the two PathProbe V1 traces show.
+
+| Observation | [Parent · 19 events](skills/pathprobe/examples/cf7283/base/v1.json) | [v3 · 22 events](skills/pathprobe/examples/cf7283/v3/v1.json) |
+| --- | --- | --- |
+| Plain index-only scan on `pg_type_oid_index` | Rejected by a sequential scan (`#2`) | Accepted (`#4`) |
+| Scan parameterized by `s` | Not observed | Accepted (`#5`), used under `Memoize` |
+| Nested loop with that inner input | Not observed | Rejected by a merge join (`#13`) |
+| Merge join | Displaced (`#14`) | Displaced by a hash join (`#16`) |
+| Selected plan from EXPLAIN | Hash Left Join | Hash Left Join |
+
+In v3, nested loop **P8** used **P9** (Memoize) over **P4** (Index Only
+Scan). Event **`#13`** links P8 (103.26) to the path that rejected it,
+Merge Join **P6** (98.60). Event **`#16`** links P6 to the path that
+displaced it, Hash Join **P12** (49.79), accepted at `#15`.
+These are planner cost estimates. The full JSON plans differ in total
+cost (54.49 to 49.79) and `Inner Unique` (false to true).
+
+[Download the interactive report](https://raw.githubusercontent.com/obartunov/pathprobe/main/docs/examples/PathProbe-CF7283.html)
+and open it locally, or **replay the evidence offline** with Python 3.9+ from this checkout.
+
+```sh
+python3 -B skills/pathprobe/scripts/cf7283.py --html cf7283.html
+```
+
+Click `#13` and `#16` in the viewer to inspect the raw events. Two
+more runs show what happens when hash joins are disabled or a selective
+filter is added. The [case notes](skills/pathprobe/examples/cf7283/README.md)
+include exact revisions, controls and reproduction instructions.
+[Build PathProbe on PostgreSQL 18, 19 or master](patches/APPLYING.md).
+
+## Reading a trace
 
 Four rules run through the whole output:
 
@@ -27,7 +76,7 @@ Missing observation is not a planner state.
 planner search.  Propose and hypo modes run counterfactual planning inside the
 probe; they do not persist objects or execute proposed paths.
 
-## Why EXPLAIN is not enough
+## A second example with one planner switch
 
 For a two-table join, `EXPLAIN` shows a hash join over two sequential scans.
 `pathprobe` on the same query shows that merge and nested loop joins were
@@ -39,7 +88,7 @@ shows only its absence.  See [example 1](docs/examples/01-explain-is-not-enough.
 
 ## Try the PathProbe skill offline
 
-The [PathProbe skill](skills/pathprobe/SKILL.md) gives an agent a way
+The [PathProbe skill](skills/pathprobe/SKILL.md) includes the CF 7283 replay above. It gives an agent a way
 to investigate a planner decision and show the events behind its answer.
 You can also run the same Python tools directly.
 

@@ -1,0 +1,11 @@
+{
+  "prediction": "Reproduction: expect a Hash Left Join and a rejected unparameterized Index Only Scan on pg_type.",
+  "query_sha256": "17d94c710d02d2cd329e68f590dc7dd6aee4727b397aadc1e1d37d6e25ba46ef",
+  "requested_switch": null,
+  "source_revision_supplied": "5c6276d533ed519c615c5d60692c95888f171340",
+  "request_full": true,
+  "request_v2": false,
+  "max_events": 10000,
+  "specification": null,
+  "recorded_before_unix": 1797844392.2564855
+}

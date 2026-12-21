@@ -1,0 +1,52 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Nested Loop",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Join Type": "Left",
+      "Startup Cost": 0.55,
+      "Total Cost": 12.60,
+      "Plan Rows": 1,
+      "Plan Width": 8,
+      "Disabled": false,
+      "Inner Unique": true,
+      "Plans": [
+        {
+          "Node Type": "Index Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "pg_class_relname_nsp_index",
+          "Relation Name": "pg_class",
+          "Alias": "s",
+          "Startup Cost": 0.27,
+          "Total Cost": 8.29,
+          "Plan Rows": 1,
+          "Plan Width": 8,
+          "Disabled": false,
+          "Index Cond": "(relname = 'pg_class'::name)"
+        },
+        {
+          "Node Type": "Index Only Scan",
+          "Parent Relationship": "Inner",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "pg_type_oid_index",
+          "Relation Name": "pg_type",
+          "Alias": "pg_type",
+          "Startup Cost": 0.28,
+          "Total Cost": 4.29,
+          "Plan Rows": 1,
+          "Plan Width": 4,
+          "Disabled": false,
+          "Index Cond": "(oid = s.reltype)"
+        }
+      ]
+    },
+    "Settings": {
+    }
+  }
+]

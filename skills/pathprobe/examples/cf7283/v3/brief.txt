@@ -1,0 +1,5 @@
+Hash Left Join
+  Hash Cond: (s.reltype = pg_type.oid)
+  ->  Seq Scan on pg_class s
+  ->  Hash
+        ->  Seq Scan on pg_type

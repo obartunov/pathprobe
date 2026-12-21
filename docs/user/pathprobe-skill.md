@@ -1,17 +1,11 @@
 # PathProbe skill for PostgreSQL planner investigations
 
-Why did PostgreSQL choose a hash join when there was an index on
-`orders.customer_id`? A missing scan in the final plan leaves several
-possibilities open. The planner might never have built an index path.
-It might have rejected one immediately. A join using that path might
-even have led the competition for a while.
-
-The [PathProbe skill](../../skills/pathprobe/SKILL.md) helps an agent
-distinguish these cases. It follows path links, checks which decisions
-were observable and compares a recorded prediction with the result.
-The Python commands below work on their own. The bundled examples use
-synthetic data from PostgreSQL 20devel `f03a0f8` and PathProbe
-[`e5a3b42`](https://github.com/obartunov/pathprobe/commit/e5a3b42bec14d865d3a79ea795772989c0d18692).
+Did an optimizer patch change the search if `EXPLAIN (COSTS OFF)` still
+prints the same Hash Left Join? The [PathProbe skill](../../skills/pathprobe/SKILL.md)
+follows path links and competitor events in recorded traces. The catalog
+example uses PostgreSQL 20devel before and after CF 7283 v3. The older
+orders and customers examples use synthetic data from 20devel `f03a0f8`
+and PathProbe `e5a3b42`. All replays work offline with Python 3.9+.
 
 ## Get the files
 
@@ -25,6 +19,25 @@ cd pathprobe
 
 In an existing clone, use `git fetch origin` and `git switch main`
 with a clean working tree. All the examples below use repository paths.
+
+## Start with the optimizer patch
+
+```sh
+python3 -B skills/pathprobe/scripts/cf7283.py --html cf7283.html
+```
+
+The script verifies the manifests and the no-hook controls, then checks
+both short plans and the V1 links behind the example. The report opens on
+v3. Click #13 and #16 to see `dominator_path_id` and `displacer_path_id`.
+Switch to the parent to see the rejected index path. The other tabs isolate
+the hash join setting and a query change. The viewer is in Russian and
+the console summary is in English. Use a new filename on each run.
+
+Try this prompt with the [recorded inputs](../../skills/pathprobe/examples/cf7283/README.md).
+
+> Replay CF 7283 v3 without a server. Which path rejected the memoized
+> nested loop? What happened to that competitor? Show how you know,
+> then explain what changed in each follow-up.
 
 ## Try the three recorded runs
 

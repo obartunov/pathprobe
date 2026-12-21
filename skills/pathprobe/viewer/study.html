@@ -39,6 +39,10 @@ select{font-size:14px;overflow:hidden;text-overflow:ellipsis;width:100%;margin-t
 @media(max-width:740px){main,header>div{padding-left:15px;padding-right:15px}header{padding:20px 0}.box{padding:14px}.grid{grid-template-columns:1fr}.switch{gap:7px}.switch button{padding:10px 12px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px}
 .switch button code{grid-column:span 2}.switch b{font-size:16px}.switch small{font-size:12px}.brand span{font-size:12px}main{padding-top:14px}main>*+*{margin-top:12px}
 h1{margin-top:15px}.line{gap:4px}h2{font-size:18px}.box>*+*{margin-top:10px}#tabs .mono{font-size:12px}#focus summary{font-size:13px}#tabnote{margin-top:6px}.story{font-size:15px}}
+#tour:empty{display:none}#tour{display:flex;flex-wrap:wrap;gap:6px}
+#tour button{padding:5px 10px;border-radius:6px;font-size:13px;font-weight:600}
+#build{overflow-wrap:anywhere;min-width:0}#detail{font-size:17px}
+@media(min-width:1000px){.switch{grid-template-columns:repeat(auto-fit,minmax(225px,1fr))}}
 </style></head>
 <body><header><div>
 <div class="brand"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div>PathProbe<span id="build"></span></div>
@@ -49,6 +53,8 @@ h1{margin-top:15px}.line{gap:4px}h2{font-size:18px}.box>*+*{margin-top:10px}#tab
 <nav id="tabs" class="switch" aria-label="Запуски"></nav>
 <section class="box story" id="info" aria-live="polite">
 <h2 id="storyTitle"></h2><p id="story"></p><p id="detail"></p>
+<div id="tour"></div>
+<details id="short" hidden><summary>EXPLAIN (COSTS OFF)</summary><pre id="brief"></pre></details>
 <details><summary>Запрос, предсказание до опыта и отличия от первого запуска</summary><pre id="query"></pre><pre id="prediction" lang="en"></pre><pre id="changes"></pre></details>
 </section>
 <div id="notice" class="callout caution"></div>
@@ -83,20 +89,28 @@ const children=p=>[p.subpath_id,p.outer_path_id,p.inner_path_id,...(p.child_path
 const nodeName=n=>'P'+n.path_id+' · '+n.pathtype+' '+n.rel+(n.required_outer?' от '+n.required_outer:'');
 const badge=(el,e)=>add(el,'span','#'+e.seq+' '+e.kind,'pill '+e.kind);
 function event(el,e){const row=add(el,'details',''),s=add(row,'summary','');badge(s,e);s.append(document.createTextNode(' '+e.pathtype+' '+e.rel+(e.path_id?' · P'+e.path_id:'')+(e.label?' · '+e.label:'')));add(row,'pre',fmt(e))}
+function joinName(n){
+ const type=n['Join Type'];
+ if(!type || type==='Inner')return n['Node Type'];
+ if(n['Node Type']==='Nested Loop')return 'Nested Loop '+type+' Join';
+ return n['Node Type'].replace(/ Join$/, ' '+type+' Join')
+}
 function show(i){
  const r=cases[i], plan=r.separate_explain, root=plan[0], hit=hits(r), pathById=new Map(r.nodes.map(p=>[p.path_id,p]));
  [...$('tabs').children].forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)));
  $('target').textContent=r.index?'Индекс '+r.index:'Наблюдения планировщика';
- $('build').textContent='PostgreSQL '+r.context.server+(r.context.source_revision_supplied?' · '+r.context.source_revision_supplied:'');
+ $('build').textContent='PostgreSQL '+r.context.server+(r.context.source_revision_supplied?' · '+String(r.context.source_revision_supplied).slice(0,12):'');
  $('query').textContent=r.sql;$('prediction').textContent=r.prediction;$('changes').textContent=fmt(r.vs_first);
  $('notice').textContent=[...r.evidence_limits,...(r.proposal?.evidence_limits||[])].join('\n');
  $('meta').textContent=fmt({context:r.context,coverage:r.coverage,settings:r.settings,v2:r.v2,files:r.files});
  $('plan').replaceChildren(); for(const n of plan){
  const div=add($('plan'),'div','','node'+(hit.includes(n)?' used':''));
  div.style.marginLeft=Math.min(n.at.split('.Plans').length-1,4)*13+'px';
- add(div,'b',n['Node Type']+(n['Relation Name']?' · '+n['Relation Name']:''));
+ add(div,'b',joinName(n)+(n['Relation Name']?' · '+n['Relation Name']:''));
  if(n['Index Name'])add(div,'code',' '+n['Index Name']);
  add(div,'span','Стоимость '+cost(n)+' · строк по оценке '+(n['Plan Rows']??'—'))}
+ if(r.brief)add($('plan'),'small','Inner Unique = '+root['Inner Unique']+' · '+r.ledger.length+' событий V1');
+ $('short').hidden=!r.brief;$('brief').textContent=r.brief||'';
  $('v2').textContent=r.v2?'V2 · '+r.v2.boundaries+' наблюдений, '+r.v2.ordered_diffs_verified+' проверенных сравнений списков. В '+r.v2.unchanged_with_candidate+' случаях был кандидат, а наблюдаемый список остался прежним. Сериализации плана с записью и в контроле совпали.':'';
  $('hypo').replaceChildren();if(r.proposal){add($('hypo'),'b','Отдельная проба с гипотетическими индексами');for(const h of r.proposal.hypo_indexes||[])add($('hypo'),'p',h.name+' · '+h.fate+' · in_plan='+h.in_plan)}
  const matches=r.nodes.filter(n=>relevant(r,n)), eventList=id=>r.ledger.filter(e=>e.path_id===id);
@@ -104,12 +118,13 @@ function show(i){
  const displaced=direct.filter(n=>eventList(n.path_id).some(e=>e.kind==='displaced'&&e.displacer_path_id));
  let picked=displaced[0]||direct[0]||matches[0];
  const excluded=r.ledger.filter(e=>e.kind==='excluded');
- $('storyTitle').textContent=root['Node Type']+(r.index?(hit.length?' с указанным индексом':' без указанного индекса'):'');
+ $('storyTitle').textContent=joinName(root)+(r.index?(hit.length?' с указанным индексом':' без указанного индекса'):'');
  let sentence=[];
  if(i>0&&r.vs_first.same_sql&&r.vs_first.same_plan_outline)sentence.push('Узлы, связи и оценки в EXPLAIN совпадают с первым запуском.');
  if(excluded.length)sentence.push('Для отдельных пар планировщик исключил '+[...new Set(excluded.map(e=>e.pathtype))].join(', ')+' до построения пути. События '+excluded.slice(0,6).map(e=>'#'+e.seq).join(', ')+'.');
  if(r.index&&matches.length)sentence.push('В V1 с этим именем индекса связаны '+matches.map(n=>n.pathtype+' P'+n.path_id).slice(0,8).join(', ')+'.');
  if(r.index&&!matches.length)sentence.push('В графе нет узла с таким именем индекса. Данных о причине недостаточно.');
+ if(r.tour?.comparison)sentence=[r.tour.comparison];
  $('story').textContent=sentence.join(' ');
  let insight='';
  if(displaced.length){
@@ -119,6 +134,7 @@ function show(i){
  const own=matches.find(m=>children(winner).includes(m.path_id));
  if(own)insight+=' В вытеснившем пути использован '+own.pathtype+' P'+own.path_id+(own.required_outer?' с параметризацией от '+own.required_outer:'')+'.';
  picked=child}}
+ if(r.tour){picked=pathById.get(r.tour.focus);insight=r.tour.text}
  $('detail').textContent=insight;
  const order=[...new Set([picked,...matches,...r.nodes].filter(Boolean))];
  $('choose').replaceChildren(...order.map(n=>new Option(nodeName(n)+(n.index_name?' · '+n.index_name:''),n.path_id)));
@@ -132,12 +148,29 @@ function show(i){
  $('filter').replaceChildren(new Option('Все события',''),...Object.entries(r.counts).map(([k,v])=>new Option(k+' · '+v,k)));
  function ledger(){const rows=r.ledger.filter(e=>!$('filter').value||e.kind===$('filter').value);$('ledger').replaceChildren();$('count').textContent=rows.length+' из '+r.ledger.length;rows.forEach(e=>event($('ledger'),e))}
  $('filter').onchange=ledger;ledger();
+ $('tour').replaceChildren();
+ for(const seq of r.tour?.seqs||[]){
+  const e=r.ledger.find(x=>x.seq===seq);
+  if(!e)continue;
+  const btn=add($('tour'),'button','#'+seq+' '+e.kind+(e.path_id?' P'+e.path_id:''),e.kind);
+  btn.onclick=()=>{
+   $('filter').value='';ledger();
+   const row=$('ledger').children[r.ledger.indexOf(e)];row.open=true;
+   row.querySelector('summary').focus({preventScroll:true});row.scrollIntoView({block:'center'})
+  }
+ }
 }
 cases.forEach((r,i)=>{
  const b=add($('tabs'),'button','');b.type='button';b.onclick=()=>show(i);
- add(b,'code',r.requested_switch||(!i?'Исходный запуск':r.case),'mono');
- add(b,'b',r.separate_explain[0]['Node Type']);
+ add(b,'code',r.tour?.label||r.requested_switch||(!i?'Исходный запуск':r.case),'mono');
+ add(b,'b',joinName(r.separate_explain[0]));
  add(b,'small',r.index?(hits(r).length?'Индекс в плане':'Индекса в плане нет'):'Стоимость '+cost(r.separate_explain[0]),hits(r).length?'yes':'no');
 });
-if(cases.length===1)$('tabnote').textContent='';show(0)
+if(cases.length===1)$('tabnote').textContent='';
+if(cases[0].tour){
+ document.title='PathProbe · CF 7283 v3';
+ document.querySelector('h1').textContent='Один Hash Left Join, разная история выбора';
+ $('tabnote').textContent='CF 7283 v3 · Нажмите номер события, чтобы открыть его в журнале.'
+}
+show(Math.max(0,cases.findIndex(c=>c.tour?.start)))
 </script></body></html>

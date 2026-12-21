@@ -1,0 +1,60 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Hash Join",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Join Type": "Left",
+      "Startup Cost": 29.42,
+      "Total Cost": 49.79,
+      "Plan Rows": 424,
+      "Plan Width": 8,
+      "Disabled": false,
+      "Inner Unique": true,
+      "Hash Cond": "(s.reltype = pg_type.oid)",
+      "Plans": [
+        {
+          "Node Type": "Seq Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Relation Name": "pg_class",
+          "Alias": "s",
+          "Startup Cost": 0.00,
+          "Total Cost": 19.24,
+          "Plan Rows": 424,
+          "Plan Width": 8,
+          "Disabled": false
+        },
+        {
+          "Node Type": "Hash",
+          "Parent Relationship": "Inner",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 21.41,
+          "Total Cost": 21.41,
+          "Plan Rows": 641,
+          "Plan Width": 4,
+          "Disabled": false,
+          "Plans": [
+            {
+              "Node Type": "Seq Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Relation Name": "pg_type",
+              "Alias": "pg_type",
+              "Startup Cost": 0.00,
+              "Total Cost": 21.41,
+              "Plan Rows": 641,
+              "Plan Width": 4,
+              "Disabled": false
+            }
+          ]
+        }
+      ]
+    },
+    "Settings": {
+    }
+  }
+]

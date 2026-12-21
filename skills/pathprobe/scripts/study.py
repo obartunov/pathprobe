@@ -20,7 +20,7 @@ def verify(directory):
 
     manifest = parse(part('manifest.json'))['files']
     check(isinstance(manifest, dict) and REQUIRED <= manifest.keys() <= REQUIRED | {
-        'raw.json', 'control.json', 'proposal.json'}, 'unexpected capture file set')
+        'raw.json', 'control.json', 'proposal.json', 'brief.txt', 'control-plan.json'}, 'unexpected capture file set')
     for name in manifest:
         check(sha(part(name)) == manifest[name], 'digest mismatch for ' + name)
     expected = parse(part('prediction.json'))

@@ -1,6 +1,6 @@
 ---
 name: pathprobe
-description: "Investigate PostgreSQL planner alternatives with PathProbe. Use for questions about a missing index scan, join strategy, add_path rejection, path displacement, hypothetical indexes, plan changes and PathProbe V1/V2 JSON traces. Also use for «почему PostgreSQL не использует индекс», «куда исчез путь» and controlled planner experiments. Supports an offline demonstration and an explicitly authorized local lab."
+description: "Investigate PostgreSQL planner alternatives with PathProbe. Use for questions about a missing index scan, join strategy, add_path rejection, path displacement, hypothetical indexes, plan changes and PathProbe V1/V2 JSON traces. Also use for «почему PostgreSQL не использует индекс», «куда исчез путь» and controlled planner experiments. Includes an offline comparison of CF 7283 v3 with its parent and an explicitly authorized local lab."
 ---
 
 # PathProbe
@@ -17,7 +17,26 @@ Run commands from this skill's directory, with Python 3.9+ and its standard libr
 - For live data, read [experiments/protocol.md](experiments/protocol.md) first. Use `scripts/capture.py` only with a reviewed SELECT on an explicitly authorized disposable local lab. No production access, execution of target queries, automatic installation, persistent tuning, or index creation. Planning can invoke functions.
 - Before interpreting a new format, missing events, competitor links or a candidate fate, read [references/observation.md](references/observation.md). Stop at unsupported versions. Never change a trace to make validation pass.
 
-## Demonstrate an investigation
+## Start with the CF 7283 v3 investigation
+
+For a general demo or a request about equal EXPLAIN output, start here.
+
+```sh
+python3 -B scripts/cf7283.py
+```
+
+Append `--html /absolute/new/cf7283.html` for an interactive report.
+Read the [case notes](examples/cf7283/README.md). Show the identical
+`EXPLAIN (COSTS OFF)` first. Contrast it with the differing full JSON
+costs and `Inner Unique` flags. Follow the v3 inner branch from the
+nested loop through Memoize to the parameterized index-only scan. Cite
+the two competitor links (#13 rejection and #16 displacement). Keep
+path IDs local to each trace. Explain why the two follow-ups answer
+different questions. Only the selective query uses a nested loop in the
+final plan, without Memoize. Keep this finding scoped to the pinned
+20devel builds. No server, schema changes or installation are needed.
+
+## Other recorded investigations
 
 ```bash
 python3 -B scripts/study.py examples/base examples/merge-off examples/hash-off --index ex1_orders_customer_idx

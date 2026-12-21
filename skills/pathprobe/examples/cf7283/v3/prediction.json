@@ -1,0 +1,11 @@
+{
+  "prediction": "Reproduction: expect the same short plan and a Memoize-backed Nested Loop rejected by a Merge Join that a Hash Join later displaces.",
+  "query_sha256": "17d94c710d02d2cd329e68f590dc7dd6aee4727b397aadc1e1d37d6e25ba46ef",
+  "requested_switch": null,
+  "source_revision_supplied": "e5a37b50aef1ca40d7fa1f8de180887cabb46945",
+  "request_full": true,
+  "request_v2": false,
+  "max_events": 10000,
+  "specification": null,
+  "recorded_before_unix": 1797844392.203521
+}
