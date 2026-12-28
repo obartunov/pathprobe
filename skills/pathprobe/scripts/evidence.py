@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read one PathProbe JSON trace. All analysis is offline."""
+"""Read one PathProbe binary or JSON trace. All analysis is offline."""
 import argparse
 import sys
 from pathlib import Path
@@ -16,7 +16,44 @@ def load_result(path):
     return raw, obj
 
 
+def binary(args):
+    import wire
+    from boundary import LISTS, render, summarize, validate_projection, verify_delta
+
+    check(args.layout, 'binary input requires --layout from the same build')
+    check(not any((args.plan, args.index, args.path_id is not None, args.label, args.compare,
+                   args.other_plan)), 'V1 options on binary input')
+    data = read(args.trace, wire.MAX_BYTES)
+    layout = read(args.layout, 65536).decode('ascii')
+    if args.raw_json:
+        buf, raw = load_result(args.raw_json)
+        wire.paired(data, layout, raw)
+        result = inspect_v2(buf, raw, args)
+        result['binary_sha256'] = sha(data)
+        result['binary_events_verified'] = True
+        return result
+
+    check(not any((args.html, args.export, args.sql_file, args.control, args.revision)),
+          'binary streams omit the plan. Provide --raw-json from the same capture for the viewer')
+    events = wire.decode(data, layout)
+    validate_projection(events)
+    for i, event in enumerate(events, 1):
+        event['completion_index'] = i
+        event['diff'] = {}
+        for key in LISTS:
+            a, b = event['before'][key], event['after'][key]
+            delta = render.diff(a, b)
+            verify_delta(a, b, delta)
+            event['diff'][key] = delta
+    cases = summarize({'cases': [{'label':'binary', 'transitions':events}]}, args.entry)
+    return dict(format='PPBND001', sha256=sha(data), cases=cases,
+                pg_version_num=int.from_bytes(data[8:12], 'little'),
+                scope='Ordered values only. No plan, physical identity or decision provenance in this stream.')
+
+
 def run(args):
+    if args.layout or args.raw_json or args.trace.suffix == '.bin':
+        return binary(args)
     buf, data = load_result(args.trace)
     if 'schema' in data:
         check(data['schema'] in (RAW, EXPORT), 'unsupported V2 schema')
@@ -56,6 +93,8 @@ def arguments(argv=None):
     v1.add_argument('--compare', type=Path, help='second V1 trace')
     v1.add_argument('--other-plan', type=Path)
     v2 = p.add_argument_group('V2')
+    v2.add_argument('--layout', type=Path, help='layout.h for a PPBND001 trace')
+    v2.add_argument('--raw-json', type=Path, help='matching plan-bearing V2 JSON for binary input')
     v2.add_argument('--entry', type=int, help='include one transition with entry ID N in each case')
     v2.add_argument('--html', type=Path, help='new self-contained viewer')
     v2.add_argument('--export', type=Path, help='new normalized JSON from raw input')

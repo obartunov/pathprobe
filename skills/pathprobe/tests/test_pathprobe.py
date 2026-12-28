@@ -292,5 +292,59 @@ class Study(unittest.TestCase):
                 specification(obj)
 
 
+class BinaryV2(unittest.TestCase):
+    def setUp(self):
+        self.base = E / 'binary'
+        self.data = read(self.base / 'trace.bin')
+        self.layout = read(self.base / 'layout.h').decode('ascii')
+
+    def test_stream_and_view(self):
+        args = ['binary/trace.bin', '--layout', self.base / 'layout.h']
+        stream = checkfile(*args)
+        self.assertEqual(stream['format'], 'PPBND001')
+        self.assertEqual(stream['cases'][0]['ordered_diffs_verified'], 30)
+        with self.assertRaises(ValueError):
+            checkfile(*args, '--control', self.base / 'control.json')
+        result = checkfile(*args, '--raw-json', self.base / 'raw.json',
+                           '--control', self.base / 'control.json')
+        self.assertTrue(result['binary_events_verified'])
+        self.assertEqual(result['binary_sha256'], stream['sha256'])
+        self.assertEqual(result['cases'][0]['serialized_plan_control'], 'equal')
+
+    def test_invalid_framing(self):
+        import wire
+        with self.assertRaises(ValueError):
+            wire.decode(self.data[:-1], self.layout)
+        with self.assertRaises(ValueError):
+            wire.decode(self.data, self.layout + '\n')
+        # Magic, stride, event count, peak, flags, fingerprint, row kind,
+        # entry id, return flag and a reserved boundary word.
+        for pos in (7, 12, 20, 24, 28, 32, 40, 56, 64, 104):
+            data = bytearray(self.data)
+            data[pos] ^= 0x80
+            with self.subTest(pos=pos), self.assertRaises(ValueError):
+                wire.decode(data, self.layout)
+
+    def test_mismatched_sidecar(self):
+        import wire
+        raw = parse(read(self.base / 'raw.json'))
+        raw['events'][0]['id'] += 1
+        with self.assertRaises(ValueError):
+            wire.paired(self.data, self.layout, raw)
+
+    def test_one_enabled_call(self):
+        from capture import batch
+        from argparse import Namespace
+        args = Namespace(full=False, vary=None, v2=True, v2_json_only=False, max_events=100)
+        sql, files = batch(args, 'SELECT 1', None)
+        self.assertEqual(sql.count('pathprobe_boundary_capture('), 1)
+        self.assertEqual(sql.count('pathprobe_boundary_json('), 1)
+        self.assertIn('binary-pair', files)
+        args.v2_json_only = True
+        sql, files = batch(args, 'SELECT 1', None)
+        self.assertNotIn('pathprobe_boundary_capture(', sql)
+        self.assertIn('raw.json', files)
+
+
 if __name__ == '__main__':
     unittest.main()

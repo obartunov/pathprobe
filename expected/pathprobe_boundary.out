@@ -88,3 +88,32 @@ SELECT sum(t.a) FROM boundary_t t JOIN boundary_parallel_t p USING(a);
 (1 row)
 
 DROP TABLE boundary_parallel_t;
+-- Both APIs must agree with the JSON-only call, including after an error.
+CREATE FUNCTION pg_temp.boundary_bytes(text) RETURNS bytea
+AS 'pathprobe', 'pathprobe_boundary_binary' LANGUAGE C STRICT VOLATILE PARALLEL UNSAFE;
+CREATE FUNCTION pg_temp.boundary_pair(text, OUT trace bytea, OUT raw_json text)
+AS 'pathprobe', 'pathprobe_boundary_capture' LANGUAGE C STRICT VOLATILE PARALLEL UNSAFE;
+DO $$
+DECLARE
+    q text := 'SELECT b FROM boundary_t WHERE a = 42';
+    wide text := 'SELECT ' || (SELECT string_agg('a + ' || i, ',') FROM generate_series(1,20) i)
+                 || ' FROM boundary_t';
+    pair record;
+BEGIN
+    BEGIN
+        PERFORM pg_temp.boundary_bytes(wide);
+        RAISE EXCEPTION 'expected projection limit';
+    EXCEPTION WHEN program_limit_exceeded THEN
+        NULL;
+    END;
+    IF jsonb_array_length(pg_temp.boundary(wide,true)::jsonb->'events') = 0 THEN
+        RAISE EXCEPTION 'empty fallback';
+    END IF;
+    SELECT * INTO STRICT pair FROM pg_temp.boundary_pair(q);
+    IF substring(pair.trace FROM 1 FOR 8) <> convert_to('PPBND001','UTF8')
+       OR (octet_length(pair.trace) - 40) % 176 <> 0
+       OR pair.trace IS DISTINCT FROM pg_temp.boundary_bytes(q)
+       OR pair.raw_json IS DISTINCT FROM pg_temp.boundary(q,true) THEN
+        RAISE EXCEPTION 'inconsistent binary or JSON result';
+    END IF;
+END $$;

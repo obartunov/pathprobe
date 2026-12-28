@@ -170,20 +170,47 @@ checked and fixed: [advisor audit](docs/technical/advisor-audit.md).
 ## Current status
 
 V1 (SQL and JSON 1.1) and experimental V2 build from the same source
-on **PostgreSQL 18, 19 and master (20devel)**. Both need a patched
-PostgreSQL server and a matching PGXS build. The [compatibility table](patches/APPLYING.md)
+on **PostgreSQL 18, 19 and master (20devel)**. The SQL extension needs a patched
+server and a matching PGXS build. The [external V2 observer](tools/boundary/wire/README.md)
+runs on unpatched Linux builds with suitable symbols and headers. The [compatibility table](patches/APPLYING.md)
 pins the tested revisions. For a clean PostgreSQL checkout, run
 `python3 patches/apply.py /path/to/postgres` to check the selected
 patches and add `--apply` to install them in the source tree.
 
-## Experimental V2: boundary observation
+## PathProbe V2 · one binary stream, two observers
 
-V2 records ordered input and output snapshots for both regular and
-partial paths. The viewer verifies each edit against the output.
-A boundary comparison shows changes in recorded values. Use the V1
-events for evidence about individual decisions. See the
-[boundary observer](docs/technical/boundary-v2.md) for the API, build
-and tested scope. This branch is for experiments on a dedicated test server.
+V2 records ordered snapshots of `pathlist` and `partial_pathlist` at entry
+and return. PostgreSQL hooks and [Linux eBPF uprobes](tools/boundary/wire/README.md)
+share the [PPBND001 projection](tools/boundary/wire/FORMAT.md). The binary
+path writes fixed-size rows during planning. JSON is available on request.
+Use V1 when the question is which competitor rejected or displaced a path.
+
+On the catalog query above, the two observers produced exactly the same
+19,224 bytes for 15 boundary calls on each of three builds without CF 7283 v3.
+Try the [recorded example](skills/pathprobe/examples/binary/) offline.
+
+```sh
+d=skills/pathprobe/examples/binary
+python3 -B skills/pathprobe/scripts/evidence.py "$d/trace.bin" --layout "$d/layout.h" \
+  --raw-json "$d/raw.json" --control "$d/control.json"
+```
+
+| Optimized build | Old JSON overhead, µs | Binary hook overhead, µs | eBPF / hook planning time in QEMU |
+|---|---:|---:|---:|
+| PG18 | 34.109 | 1.825 | 1.74× |
+| PG19 | 32.461 | 1.815 | 1.87× |
+| master (20devel) | 32.442 | 1.892 | 1.95× |
+
+The first two columns are native paired medians of **added time** per plan.
+The last compares **total planning times** in a separate emulated Linux
+guest. Hardware eBPF overhead remains unmeasured. See the [experiment,
+raw results and scripts](experiments/binary-v2/README.md) for all 18 cases.
+
+After [registering the experimental API](docs/technical/boundary-v2.md),
+use `pathprobe_boundary_binary(query)` for just the bytes or
+`SELECT * FROM pathprobe_boundary_capture(query)` to get the stream and
+viewer JSON from one planning call. Existing `pathprobe_boundary_json(query, true)`
+clients keep their original schema. This is a bounded diagnostic for lab use.
 
 ## Install
 
@@ -198,7 +225,7 @@ the test database.
 CREATE EXTENSION pathprobe;
 ```
 
-For V2 captures, also register the experimental function in the same
+For V2 captures, also register the experimental functions in the same
 schema using [tools/boundary/install.sql](tools/boundary/install.sql)
 as described in the build guide. This requires a superuser.
 

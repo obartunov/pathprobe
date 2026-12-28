@@ -27,3 +27,5 @@ pathprobe-model-*.tap
 
 # Derived from the selected PostgreSQL headers
 /pathprobe_tags.h
+/tools/boundary/wire/layout.h
+/tools/boundary/wire/wire_meta.h

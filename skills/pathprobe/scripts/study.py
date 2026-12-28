@@ -20,13 +20,19 @@ def verify(directory):
 
     manifest = parse(part('manifest.json'))['files']
     check(isinstance(manifest, dict) and REQUIRED <= manifest.keys() <= REQUIRED | {
-        'raw.json', 'control.json', 'proposal.json', 'brief.txt', 'control-plan.json'}, 'unexpected capture file set')
+        'raw.json', 'control.json', 'trace.bin', 'layout.h', 'proposal.json', 'brief.txt', 'control-plan.json'}, 'unexpected capture file set')
     for name in manifest:
         check(sha(part(name)) == manifest[name], 'digest mismatch for ' + name)
     expected = parse(part('prediction.json'))
     check(expected['query_sha256'] == manifest['query.sql'], 'prediction SQL mismatch')
     check(bool(expected['request_v2']) == ('raw.json' in manifest) == ('control.json' in manifest),
           'missing or unexpected V2 pair')
+    check(bool(expected.get('request_binary')) == ('trace.bin' in manifest) == ('layout.h' in manifest),
+          'missing or unexpected binary pair')
+    if 'trace.bin' in manifest:
+        from wire import paired
+        check('raw.json' in manifest, 'missing binary compatibility view')
+        paired(part('trace.bin'), part('layout.h').decode('ascii'), parse(part('raw.json')))
     check((expected['specification'] is not None) == ('proposal.json' in manifest),
           'missing or unexpected proposal')
     sql = part('query.sql').decode()
@@ -65,6 +71,7 @@ def study(directory, index=None, label=None):
     if 'raw.json' in files:
         result = run(arguments([str(directory/'raw.json'), '--control', str(directory/'control.json')]))
         out['v2'] = result['cases'][0]
+        out['v2']['binary_events_verified'] = 'trace.bin' in files
     if 'proposal.json' in files:
         result = run(arguments([str(directory/'proposal.json')]))
         out['proposal'] = {k: result[k] for k in ('advisor', 'hypo_indexes', 'candidates', 'evidence_limits')

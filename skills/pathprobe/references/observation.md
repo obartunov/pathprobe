@@ -33,7 +33,14 @@ Prefer `candidates[]` and `hypo_indexes[]` over legacy fields. Map a hypothetica
 
 ## Read V2 boundaries
 
-Require raw `pathprobe.boundary.raw/0.1` or exported `pathprobe.boundary/0.1` with projection Boundary-001. Replay ordered edits on both `regular` and `partial` arrays. Include duplicate values and reorderings. Report operation, entry ID, completion index, context, before/after sizes and changed projections. Candidate input is separate for add_path and add_partial_path. IDs label operation entry and records complete in a possibly different order.
+For PPBND001 require `trace.bin` and the matching `layout.h`. Treat the
+layout as data. Verify the header, layout fingerprint, lengths, nesting,
+completion order and both ordered diffs. The fingerprint covers the layout
+only. Keep the capture manifest. Never infer build identity from the
+fingerprint or reconstruct a missing plan. If raw JSON accompanies a
+stream, require equal server versions and equal projected event arrays.
+
+For JSON require raw `pathprobe.boundary.raw/0.1` or exported `pathprobe.boundary/0.1` with projection Boundary-001. Replay ordered edits on both `regular` and `partial` arrays. Include duplicate values and reorderings. Report operation, entry ID, completion index, context, before/after sizes and changed projections. Candidate input is separate for add_path and add_partial_path. IDs label operation entry and records complete in a possibly different order.
 
 Equality means only equality in this projection. A candidate and unchanged output do not prove rejection. A replacement span does not prove mutation. Never infer object identity, causal provenance, continuous history or correspondence to a V1 event. Full clauses, subpaths and many expression details are missing. The same relids can occur in multiple contexts. Tag names depend on the exact core revision. No events may mean a disabled capture or no observed boundary.
 
@@ -41,6 +48,6 @@ With control, check an empty event list and exact serialized plan equality. A mi
 
 ## Primary references
 
-Use the [tested PathProbe tree](https://github.com/obartunov/pathprobe/tree/e5a3b42bec14d865d3a79ea795772989c0d18692), especially `docs/technical/json-format.md`, `event-model.md`, `safety-and-limits.md` and `boundary-v2.md`. The V2 renderer, tag map, diff, replay and viewer in this package come from its `tools/boundary/`. The lab fixture adapts examples 01 and 05. Both viewers include a fallback for older browsers. See LICENSE.
+The [binary fixture](../examples/binary/README.md) records its own baseline. For the earlier JSON fixtures use the [tested PathProbe tree](https://github.com/obartunov/pathprobe/tree/e5a3b42bec14d865d3a79ea795772989c0d18692), especially `docs/technical/json-format.md`, `event-model.md`, `safety-and-limits.md` and `boundary-v2.md`. The V2 renderer, tag map, diff, replay and viewer in this package come from its `tools/boundary/`. The lab fixture adapts examples 01 and 05. Both viewers include a fallback for older browsers. See LICENSE.
 
 The CF 7283 catalog cases use [separate pinned 20devel revisions](../examples/cf7283/README.md). The earlier bundled join and index cases are actual observations on the tested tree with PostgreSQL 20devel f03a0f8. The base, merge-off and hash-off directories use the same join fixture. The reduced run omits acceptance logging, the truncated run caps events at 16, and the advisor run uses the automatic candidate generator. The bitmap-or case proposes one btree on (a,b) for the OR query recorded in that file. The removed example comes from the controlled regression case in sql/pathprobe_graph.sql section 8. The separate parallel pair comes from Boundary-004, results/parallel-{raw,control}.json. Treat its SQL and settings as unknown from these two files alone. Run `python3 -B tests/test_pathprobe.py` for local checks.

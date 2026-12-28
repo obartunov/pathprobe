@@ -138,6 +138,23 @@ observations that supports an answer and one test that could falsify it.
 If only EXPLAIN is available, the agent can identify a missing alternative
 and propose a measurement. It cannot reconstruct an unrecorded search.
 
+## Read binary V2 events
+
+The skill accepts PPBND001 from either producer. From the repository root,
+
+```sh
+d=skills/pathprobe/examples/binary
+python3 -B skills/pathprobe/scripts/evidence.py "$d/trace.bin" --layout "$d/layout.h"
+python3 -B skills/pathprobe/scripts/evidence.py "$d/trace.bin" --layout "$d/layout.h" \
+  --raw-json "$d/raw.json" --control "$d/control.json"
+```
+
+The first command verifies ordered array edits without a plan. The second
+also requires exact event agreement and checks the serialized plan against
+a disabled control. Use `scripts/wire.py TRACE LAYOUT` from the skill folder
+to print just the event array. Read the [fixture notes](../../skills/pathprobe/examples/binary/README.md)
+before comparing with the V1 patch investigation.
+
 ## Check a V2 boundary
 
 V2 records ordered snapshots of `pathlist` and `partial_pathlist`.
@@ -205,7 +222,7 @@ The [lab protocol](../../skills/pathprobe/experiments/protocol.md) includes
 a controlled pair. From `skills/pathprobe/`, use the following sequence
 with `LAB_HOST` (an absolute socket directory or `127.0.0.1`), `LAB_PORT`,
 `LAB_DATABASE` and `LAB_USER` set explicitly. Use a fresh lab database with
-the extension and the V2 function installed. The commands use
+the extension and the V2 functions installed. The commands use
 noninteractive authentication. If needed, set
 `PGPASSFILE` for the lab connection. The fixture creates and populates tables.
 Skip the fixture for an existing dataset and supply your own SELECT.
@@ -225,8 +242,11 @@ python3 -B scripts/capture.py --reviewed-lab \
 python3 -B scripts/study.py "$out/base" --index ex1_orders_customer_idx
 ```
 
-For V1 alone omit `--v2`. Supply `--revision` with the PostgreSQL
-commit when known. New V2 traces carry their own tag names. Use
+With `--v2`, `trace.bin` and `raw.json` come from one planning call.
+`layout.h` identifies the projection and `control.json` comes from a second
+planning call. `study.py` checks the hashes and event agreement. Select
+`--v2-json-only` for the older API or wider queries. For V1 alone omit `--v2`. Supply `--revision` with the PostgreSQL
+commit when known. New V2 raw JSON contains tag names. Use
 `--revision f03a0f8` only for that historical build.
 Omit `--full` where the role cannot set restricted logging parameters.
 To test a change, add `--vary enable_hashjoin=off`. To test named btrees,

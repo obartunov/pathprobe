@@ -81,9 +81,17 @@ WHERE e.extname='pathprobe' \gset""")
         lines.append('SELECT :"pp_schema".pathprobe_propose_json(' + text + ',' + sqltext(pretty(spec)) + ');')
         files.append('proposal.json')
     if a.v2:
-        for enabled, fn in [('false', 'control.json'), ('true', 'raw.json')]:
-            lines.append('SELECT :"pp_schema".pathprobe_boundary_json(' + text + ',' + enabled + ');')
-            files.append(fn)
+        lines.append('SELECT :"pp_schema".pathprobe_boundary_json(' + text + ',false);')
+        files.append('control.json')
+        if a.v2_json_only:
+            lines.append('SELECT :"pp_schema".pathprobe_boundary_json(' + text + ',true);')
+            files.append('raw.json')
+        else:
+            # One FROM call yields the stream and its compatibility view.
+            lines.append("SELECT pg_catalog.json_build_array(pg_catalog.encode(trace,'hex'),"
+                         'raw_json, :"pp_schema".pathprobe_boundary_layout()) '
+                         'FROM :"pp_schema".pathprobe_boundary_capture(' + text + ');')
+            files.append('binary-pair')
     lines.append("""SELECT pg_catalog.json_build_object(
         'server', current_setting('server_version'), 'pathprobe', :'pp_version',
         'schema', :'pp_schema', 'database', current_database(), 'role', current_user,
@@ -111,13 +119,17 @@ def arguments(argv=None):
     p.add_argument('--prediction', required=True, help='testable observation expected before capture')
     p.add_argument('--revision', help='caller-supplied PG source revision')
     p.add_argument('--full', action='store_true', help='request SUSET acceptance and unfiltered rejection')
-    p.add_argument('--v2', action='store_true', help='also run superuser V2 in the extension schema')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--v2-json-only', action='store_true', help='legacy V2 capture for old installs or wider inputs')
+    mode.add_argument('--v2', action='store_true', help='also run superuser V2 in the extension schema')
     p.add_argument('--max-events', type=int, default=10000)
     p.add_argument('--vary', choices=[g+'='+v for g in SWITCHES for v in ('off','on')])
     group = p.add_mutually_exclusive_group()
     group.add_argument('--hypo', type=Path, help='structured btree specification file')
     group.add_argument('--advisor', action='store_true')
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    args.v2 = args.v2 or args.v2_json_only
+    return args
 
 
 def capture(a):
@@ -137,7 +149,7 @@ def capture(a):
     os.umask(0o077)
     a.out.mkdir(mode=0o700, exist_ok=False)
     initial = dict(prediction=a.prediction, query_sha256=sha(q.encode()), requested_switch=a.vary,
-                   source_revision_supplied=a.revision, request_full=a.full, request_v2=a.v2,
+                   source_revision_supplied=a.revision, request_full=a.full, request_v2=a.v2, request_binary=a.v2 and not a.v2_json_only,
                    max_events=a.max_events, specification=spec, recorded_before_unix=time.time())
     write_new(a.out/'prediction.json', pretty(initial))
     write_new(a.out/'query.sql', q)
@@ -148,8 +160,19 @@ def capture(a):
         raise ValueError('lab capture failed. Review the private psql-error.txt locally. No completion manifest.')
     records = result.stdout.split(b'\0')
     check(records[-1] == b'' and len(records) == len(files)+1, 'unexpected psql record framing')
+    written = []
     for name, data in zip(files, records):
         obj = parse(data)
+        if name == 'binary-pair':
+            from wire import paired
+            encoded, raw, layout = obj
+            trace = bytes.fromhex(encoded)
+            paired(trace, layout, parse(raw))
+            for fn, body in [('trace.bin',trace), ('layout.h',layout), ('raw.json',raw)]:
+                write_new(a.out/fn, body)
+                written.append(fn)
+            continue
+        written.append(name)
         if name in ('v1.json', 'proposal.json'):
             check(obj.get('query') == q and obj['version'] == '1.1', 'V1 identity/format mismatch')
         if name == 'context.json':
@@ -157,7 +180,7 @@ def capture(a):
         write_new(a.out/name, data)
     if result.stderr:
         write_new(a.out/'psql-notices.txt', result.stderr)
-    manifest = dict(files={fn:sha(read(a.out/fn)) for fn in ['query.sql','prediction.json'] + files},
+    manifest = dict(files={fn:sha(read(a.out/fn)) for fn in ['query.sql','prediction.json'] + written},
                     scope='Capture finished. Separate planning calls in one snapshot. Verify the evidence next.')
     write_new(a.out/'manifest.json', pretty(manifest))
     print(pretty(manifest), end='')

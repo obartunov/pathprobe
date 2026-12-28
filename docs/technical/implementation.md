@@ -47,7 +47,7 @@ The observation wrappers (pathprobe() is text, pathprobe_json() is JSON) live in
 points live in `pathprobe_propose.c`.  The event-log, summary, and text
 renderer they call are in `pathprobe.c`.
 
-The V2 function `pathprobe_boundary_json(text, boolean)` requires
+The binary, paired, layout and compatibility [V2 functions](boundary-v2.md#binary-capture-and-json-compatibility) require
 [separate registration](boundary-v2.md#tested-baseline-and-build).
 
 ## 3. Hook installation

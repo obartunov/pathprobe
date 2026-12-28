@@ -29,12 +29,49 @@ intermediate history from a boundary diff. No global PathID or membership
 registry is needed by V2. Add instrumentation only after a concrete question
 cannot be answered at existing boundaries.
 
+## Binary capture and JSON compatibility
+
+The default writer is [PPBND001](../../tools/boundary/wire/FORMAT.md).
+[PostgreSQL hooks](../../pathprobe_wire.c) and [external eBPF](../../tools/boundary/wire/README.md)
+compile the same field projection. Each observer owns its snapshots. Each
+native backend has up to 2.75 MiB of static row storage. A strict capture
+requires at least one completed call and rejects incomplete streams.
+
+| SQL | Result and use |
+|---|---|
+| `pathprobe_boundary_binary(text)` | `bytea` containing only a header and rows. No plan serialization or JSON. |
+| `pathprobe_boundary_layout()` | Exact ASCII `layout.h` for that module. Preserve the final newline and the server revision. |
+| `pathprobe_boundary_capture(text)` | One row with `trace bytea` and `raw_json text`. Calls the planner once and renders the events after planning. |
+| `pathprobe_boundary_json(text, boolean DEFAULT true)` | Original raw/0.1 text. Passing `false` plans separately with the observer off and returns empty events. |
+
+```sql
+SELECT octet_length(trace), json_array_length(raw_json::json->'events')
+FROM pathprobe_boundary_capture('SELECT oid FROM pg_catalog.pg_class');
+```
+
+Use the function in FROM so that referencing both output columns invokes
+it once. Calling the binary and JSON functions separately plans twice.
+The stream omits the serialized plan and full tag dictionary. The offline
+[decoder](../../skills/pathprobe/scripts/wire.py) can recover event JSON
+from bytes and layout alone. A full viewer document needs plan metadata.
+
+The shared projection supports five operations, lists up to 16 elements,
+one bitmap word per set, nesting up to 32 and up to 16,384 rows. A
+`CustomPath` or an extra callback cannot be represented. Both functions
+returning bytes fail on unsupported input. For JSON-only callers, the
+observer renders the valid prefix and continues using the older serializer
+on wider inputs within its limits, without replaying the query. In that case
+JSON work can still occur during planning. V1 and its SQL version stay unchanged.
+
 ## Tested baseline and build
 
 Start from a clean PostgreSQL 18, 19 or master checkout. Check the
 [tested commits and adapter selection](../../patches/APPLYING.md).
 Use a separate prefix and build directory for each server version.
-Run these commands from the PathProbe root.
+Use a native 64-bit little-endian build with Python 3 and a C compiler.
+PGXS generates the layout by compiling and running a small program against
+the selected server headers. Rebuild when changing installs. Use fresh
+sessions after replacing the shared library. Run from the PathProbe root.
 
 ```sh
 set -eu
@@ -70,14 +107,16 @@ psql -X -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pathprobe'
 psql -X -v ON_ERROR_STOP=1 --single-transaction -f tools/boundary/install.sql
 ```
 
-The latter explicitly registers the experimental function in the current
-schema. No extension version bump or upgrade of the released 1.1 SQL script
-is implied; the V1 functions remain available through `CREATE EXTENSION
-pathprobe`. Do not grant access to untrusted users. The function checks
-superuser at runtime, accepts a single rewritten SELECT without a modifying
-CTE, and is plan-only (not a sandbox: planning may invoke functions or
-extension callbacks). Remove the experimental function with
-`DROP FUNCTION pathprobe_boundary_json(text, boolean)` when done.
+Run the registration script in the trusted extension schema, including on
+upgrades from the JSON-only registration. These functions are separate from
+the released 1.1 extension. They check superuser access. Planning one
+reviewed SELECT can still invoke functions and extension callbacks. To
+remove the optional API in that schema, run
+
+```sql
+DROP FUNCTION pathprobe_boundary_capture(text), pathprobe_boundary_binary(text),
+  pathprobe_boundary_layout(), pathprobe_boundary_json(text, boolean);
+```
 
 ## Collect and view a new query
 
@@ -108,7 +147,7 @@ authenticate them. The viewer does not fabricate settings or control results.
 Trace files may contain sensitive schema, expressions, plans or other SQL
 metadata: review before sharing.
 
-## Wire contract
+## JSON contract
 
 Raw API (`pathprobe.boundary.raw/0.1`): `projection` (currently Boundary-001),
 `plan` (full nodeToString planned statement list), and `events` in completion
@@ -120,7 +159,7 @@ out of entry order; neither order is a full mutation timeline.
 Projected fields include NodeTag, plan node type, parent context, rows,
 startup/total cost, disabled_nodes, parallel fields, required_outer and
 parameter rows, ordered pathkeys and projected equivalence-class members,
-projected target, index OID/direction and CustomName/flags where applicable.
+projected target, index OID/direction and CustomName/flags in JSON fallback.
 Non-Var expressions are tag-only; full index clauses, child paths and many
 subtype fields are not captured. Do not infer equivalence of semantic paths
 from equal projected values.
@@ -139,7 +178,7 @@ coexist with an observed candidate and with unknown intermediate history.
 Boundary-003 compared the recorded projection with independent Frida reads
 on six boundaries (194/194 transitions); Boundary-004 measured the same
 collector in an optimized build. Large cases are expensive: repeated full
-snapshots and offline diffs can dominate planning time. The 10,000-event and
+snapshots and offline diffs can dominate planning time. The JSON 10,000-event and
 64-MiB byte caps are diagnostic caps, **not** a strict backend memory budget;
 temporary buffers and final plan serialization can exceed the byte cap.
 Cancellation/recovery was tested with a diagnostic callback, not a guarantee
