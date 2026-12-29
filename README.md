@@ -206,9 +206,25 @@ The last compares **total planning times** in a separate emulated Linux
 guest. Hardware eBPF overhead remains unmeasured. See the [experiment,
 raw results and scripts](experiments/binary-v2/README.md) for all 18 cases.
 
-The separate [USDT benchmark](experiments/usdt/README.md) measures the cost
-of three experimental PostgreSQL planner probes with tracing off, with event
-counters and with binary graph capture on Linux.
+### Why patch PostgreSQL if eBPF already works ?
+
+The [stock Linux observer](tools/boundary/wire/README.md) can show that a
+candidate entered `add_path()` and failed to stay in the list. Which existing
+path stopped it ? In [CF 7283](#same-explain-different-planning-history) the
+merge join P6 rejected P8, then the hash join P12 displaced P6. The final plan
+contains neither P8 nor P6. Two earlier nested-loop attempts on the parent
+revision failed precheck and never reached `add_path()` at all.
+
+The [experimental USDT patches](experiments/usdt/README.md) give an external
+observer three named places to see the rejecting competitor, the failed
+precheck and the base path list before a possible Gather. This avoids finding
+those instructions and registers again for each optimized build. PostgreSQL
+makes the decisions as usual. eBPF collects the evidence for a selected backend.
+
+Use **no patch** for stock V2 snapshots. Use **one USDT patch** to run the
+[overhead experiment](experiments/usdt/README.md#run-on-linux-x86-64).
+The [SQL extension](patches/APPLYING.md) has its own hook patches for recording
+decisions and injecting hypothetical paths. These are separate builds.
 
 After [registering the experimental API](docs/technical/boundary-v2.md),
 use `pathprobe_boundary_binary(query)` for just the bytes or

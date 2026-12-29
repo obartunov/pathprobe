@@ -1,8 +1,15 @@
 # PostgreSQL compatibility
 
-Use a separate PostgreSQL source tree and installation prefix per build.
-Both V1 and V2 require server hooks. A stock PostgreSQL installation can
-serve as a control. The offline viewer works without a database.
+This guide installs server hooks for the **SQL extension**. V1 uses them
+to record planner decisions and track injected paths. The V2 SQL functions
+use them to capture path lists. Use a separate source tree and installation
+prefix per build.
+
+For snapshots on an unmodified server, use the [external V2 observer](../tools/boundary/wire/README.md).
+To observe rejections, precheck failures and pre-Gather lists with eBPF,
+see the separate [USDT experiment](../experiments/usdt/README.md).
+Start that experiment from clean PostgreSQL sources without the hooks below.
+The offline viewer works without a database.
 
 | PostgreSQL branch | Tested source revision | Join adapter | Index adapter |
 | --- | --- | --- | --- |

@@ -2,16 +2,69 @@
 
 [Download the Linux kit](https://raw.githubusercontent.com/obartunov/pathprobe/main/experiments/usdt/PathProbe-USDT-Linux.zip) · [Standalone Python driver](pg-usdt-bench.py) · [PG18 patch](pathprobe-usdt-pg18.patch) · [PG19 and master patch](pathprobe-usdt.patch)
 
-This experiment measures the planning cost of adding three static probes to
-PostgreSQL and attaching a Linux eBPF observer. It runs independently of the
-PathProbe extension. The driver embeds both patches, SQL and collector sources.
-The ZIP contains the same driver and patches, a Russian guide and the license.
+## Why add probes when eBPF works on stock PostgreSQL ?
 
-| PostgreSQL probe | Observation |
-|---|---|
-| `path-rejected` | Candidate and competing path when `add_path` rejects a candidate |
-| `base-paths-ready` | Base relation after the pathlist hook, before gathering partial paths |
-| `join-path-skipped` | Failed precheck in the ordinary nestloop, mergejoin or hashjoin path builder |
+**Which path rejected the nested loop ?** In the [CF 7283 example](../../README.md#same-explain-different-planning-history),
+both builds show a Hash Left Join. The recorded V1 traces distinguish three
+decisions hidden by that result.
+
+* [Before CF 7283](../../skills/pathprobe/examples/cf7283/base/v1.json), events
+  11 and 12 are failed nested-loop prechecks. Neither attempt produced a Path
+  to pass to `add_path()`.
+* [With v3](../../skills/pathprobe/examples/cf7283/v3/v1.json), event 13 says
+  that Merge Join P6 rejected Nested Loop P8. At event 16 Hash Join P12
+  displaced P6. Attributing the rejection to the eventual winner would be wrong.
+
+The [stock V2 observer](../../tools/boundary/wire/README.md) records ordered
+lists at function entry and return. A list difference exposes a displacement.
+If a candidate leaves the list unchanged, several existing paths may still be
+present. The difference alone cannot identify the one that stopped the search.
+
+### What the patch adds
+
+USDT (user-space statically defined tracing) gives these moments names in
+PostgreSQL's existing tracing provider. Apply **one** source variant, PG18
+or PG19/master. Both add the same three events at five call sites.
+
+| Event | Why this point matters | What the observer receives |
+|---|---|---|
+| `path-rejected` | Record the exact pair once when `add_path()` breaks out of its loop, before the candidate can be freed. | Relation, candidate and the old path that stopped the search. |
+| `join-path-skipped` | Catch attempts that never reach `add_path()`. Each ordinary nestloop, mergejoin and hashjoin precheck has its own failure branch. | Join relation, method, cost workspace and required outer relations, before cleanup. |
+| `base-paths-ready` | Match V1's `survived` snapshot just after the pathlist hook. By function return a Gather may already have changed the list. | Planner root and base relation at that instant. |
+
+For example, with low parallel costs our `pg_class` join had only a Seq Scan
+at the V1 snapshot. At return the list contained Gather and Seq Scan. Counting
+both as survivors of the earlier step would put Gather before its creation.
+
+### Why put these three points in core ?
+
+We could recover the same information on the tested stock builds by locating
+instructions inside optimized functions. That approach depended on instruction
+offsets, registers and stack layout. In a control using Clang at `-O2`, the
+symbol `compare_path_costs_fuzzily` still existed, but the main comparison had
+been inlined. Probing that symbol missed the competitor in 71 of 96 rejections
+on the tested master build. A named probe at the decision avoids that guess.
+
+The remaining four attachments use entry and return of `add_path()` and
+`add_paths_to_joinrel()`. PostgreSQL supplies live pointers only at probe time.
+eBPF reads the objects, tracks path identities and records the evidence outside
+the planner. The observer still needs matching structure layouts. The patch
+adds no SQL functions, GUCs, planner callbacks or path injection. It leaves
+the planner's choice rules unchanged.
+
+This is a small interface for **direct observation**. We have no proof that
+three is the minimum. In a separate validation, a decoder matched the V1
+`events` and `paths` arrays in 55 SQL/GUC cases on each of six builds
+(PG18, PG19 and master with GCC and Clang). These checks covered ordinary
+planner paths on the test corpus. The [hook-based extension](../../patches/APPLYING.md)
+is still needed for hypothetical indexes and the SQL API.
+
+### What the benchmark asks
+
+What does a server built with these probes pay when nobody is listening ?
+What does one backend pay for counters or for graph capture ? This driver
+measures those costs. It uses the catalog query from the example on the
+chosen revision. It does not install CF 7283 v3 or replay the V1 comparison.
 
 ## Run on Linux x86-64
 
@@ -55,8 +108,7 @@ Each run starts single-user backends on a copy of a fresh cluster.
 
 The last two comparisons use the same patched backend. The workload covers
 a catalog key lookup, the [CF 7283 query](../../README.md#same-explain-different-planning-history)
-and a three-way catalog join. The driver does not apply the CF patch.
-It checks plan shape and event counts. It measures server-reported planning
+and a three-way catalog join. The driver checks plan shape and event counts. It measures server-reported planning
 time only, excluding execution, attachment, map reset and offline processing.
 FULL is a bounded experimental collector. The test does not establish V1 parity.
 
