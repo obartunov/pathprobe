@@ -4,3 +4,7 @@ patches/*.patch -whitespace
 skills/pathprobe/examples/** text eol=lf
 
 skills/pathprobe/examples/**/*.bin -text
+
+# Preserve unified diff context in the USDT patches and self-contained driver.
+experiments/usdt/*.patch text eol=lf -whitespace
+experiments/usdt/pg-usdt-bench.py text eol=lf -whitespace

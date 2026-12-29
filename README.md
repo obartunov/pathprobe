@@ -206,6 +206,10 @@ The last compares **total planning times** in a separate emulated Linux
 guest. Hardware eBPF overhead remains unmeasured. See the [experiment,
 raw results and scripts](experiments/binary-v2/README.md) for all 18 cases.
 
+The separate [USDT benchmark](experiments/usdt/README.md) measures the cost
+of three experimental PostgreSQL planner probes with tracing off, with event
+counters and with binary graph capture on Linux.
+
 After [registering the experimental API](docs/technical/boundary-v2.md),
 use `pathprobe_boundary_binary(query)` for just the bytes or
 `SELECT * FROM pathprobe_boundary_capture(query)` to get the stream and

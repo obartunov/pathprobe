@@ -1,0 +1,100 @@
+diff --git a/src/backend/optimizer/path/allpaths.c b/src/backend/optimizer/path/allpaths.c
+index bbbfa4b..0ec5aaf 100644
+--- a/src/backend/optimizer/path/allpaths.c
++++ b/src/backend/optimizer/path/allpaths.c
+@@ -44,6 +44,7 @@
+ #include "parser/parse_clause.h"
+ #include "parser/parsetree.h"
+ #include "partitioning/partbounds.h"
++#include "pg_trace.h"
+ #include "port/pg_bitutils.h"
+ #include "rewrite/rewriteManip.h"
+ #include "utils/lsyscache.h"
+@@ -542,6 +543,8 @@ set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel,
+ 	if (set_rel_pathlist_hook)
+ 		(*set_rel_pathlist_hook) (root, rel, rti, rte);
+ 
++	TRACE_POSTGRESQL_BASE_PATHS_READY(root, rel);
++
+ 	/*
+ 	 * If this is a baserel, we should normally consider gathering any partial
+ 	 * paths we may have created for it.  We have to do this after calling the
+diff --git a/src/backend/optimizer/path/joinpath.c b/src/backend/optimizer/path/joinpath.c
+index 0d616bd..83a0065 100644
+--- a/src/backend/optimizer/path/joinpath.c
++++ b/src/backend/optimizer/path/joinpath.c
+@@ -26,6 +26,7 @@
+ #include "optimizer/placeholder.h"
+ #include "optimizer/planmain.h"
+ #include "optimizer/restrictinfo.h"
++#include "pg_trace.h"
+ #include "utils/lsyscache.h"
+ #include "utils/typcache.h"
+ 
+@@ -1060,6 +1061,8 @@ try_nestloop_path(PlannerInfo *root,
+ 	}
+ 	else
+ 	{
++		TRACE_POSTGRESQL_JOIN_PATH_SKIPPED(joinrel, T_NestLoop,
++										   &workspace, required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+@@ -1257,6 +1260,8 @@ try_mergejoin_path(PlannerInfo *root,
+ 	}
+ 	else
+ 	{
++		TRACE_POSTGRESQL_JOIN_PATH_SKIPPED(joinrel, T_MergeJoin,
++										   &workspace, required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+@@ -1409,6 +1414,8 @@ try_hashjoin_path(PlannerInfo *root,
+ 	}
+ 	else
+ 	{
++		TRACE_POSTGRESQL_JOIN_PATH_SKIPPED(joinrel, T_HashJoin,
++										   &workspace, required_outer);
+ 		/* Waste no memory when we reject a path here */
+ 		bms_free(required_outer);
+ 	}
+diff --git a/src/backend/optimizer/util/pathnode.c b/src/backend/optimizer/util/pathnode.c
+index ea16b5a..a3ca189 100644
+--- a/src/backend/optimizer/util/pathnode.c
++++ b/src/backend/optimizer/util/pathnode.c
+@@ -30,6 +30,7 @@
+ #include "optimizer/tlist.h"
+ #include "parser/parse_clause.h"
+ #include "parser/parsetree.h"
++#include "pg_trace.h"
+ #include "utils/lsyscache.h"
+ #include "utils/memutils.h"
+ #include "utils/selfuncs.h"
+@@ -661,7 +662,10 @@ add_path(RelOptInfo *parent_rel, Path *new_path)
+ 		 * new_path cannot dominate any other elements of the pathlist.
+ 		 */
+ 		if (!accept_new)
++		{
++			TRACE_POSTGRESQL_PATH_REJECTED(parent_rel, new_path, old_path);
+ 			break;
++		}
+ 	}
+ 
+ 	if (accept_new)
+diff --git a/src/backend/utils/probes.d b/src/backend/utils/probes.d
+index e9e4134..2684b65 100644
+--- a/src/backend/utils/probes.d
++++ b/src/backend/utils/probes.d
+@@ -46,6 +46,12 @@ provider postgresql {
+ 	probe query__rewrite__done(const char *);
+ 	probe query__plan__start();
+ 	probe query__plan__done();
++
++	/* Planner objects are valid only for the duration of the probe. */
++	probe path__rejected(void *, void *, void *);
++	probe base__paths__ready(void *, void *);
++	probe join__path__skipped(void *, int, void *, void *);
++
+ 	probe query__execute__start();
+ 	probe query__execute__done();
+ 	probe query__start(const char *);
